@@ -273,7 +273,7 @@ func assertionAlg(key crypto.Signer, advertised []string) (jose.SignatureAlgorit
 	case ed25519.PrivateKey:
 		return jose.EdDSA, nil
 	case *rsa.PrivateKey:
-		if k.N.BitLen() < 2048 {
+		if k.N.BitLen() < minRSABits {
 			return "", errors.New("private_key_jwt: RSA keys must have at least 2048 bits")
 		}
 		if len(advertised) > 0 && !slices.Contains(advertised, string(jose.RS256)) &&

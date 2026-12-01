@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/rsa"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -235,6 +236,10 @@ func (c *Client) idTokenIssuerOK(md *Metadata, rc *rawClaims) bool {
 	return false
 }
 
+// minRSABits is the smallest RSA key the library signs or verifies with
+// (RFC 7518 § 3.3 and § 3.5).
+const minRSABits = 2048
+
 type jwksCache struct {
 	keys    []jose.JSONWebKey
 	fetched time.Time
@@ -250,10 +255,18 @@ func (c *Client) verifySignature(ctx context.Context, md *Metadata, jws *jose.JS
 			return nil, err
 		}
 		candidates := matchingKeys(keys, hdr.KeyID, hdr.Algorithm)
+		var weak error
 		for _, k := range candidates {
+			if pub, ok := k.Key.(*rsa.PublicKey); ok && pub.N.BitLen() < minRSABits {
+				weak = fmt.Errorf("%w: the provider's RSA key has %d bits, at least %d are required", ErrInvalidIDToken, pub.N.BitLen(), minRSABits)
+				continue
+			}
 			if payload, err := jws.Verify(k.Key); err == nil {
 				return payload, nil
 			}
+		}
+		if weak != nil {
+			return nil, weak
 		}
 		if len(candidates) > 0 || fresh {
 			break

@@ -71,6 +71,7 @@ type fakeAS struct {
 	mu       sync.Mutex
 	metadata map[string]any
 	requests []recordedRequest
+	jwks     []jose.JSONWebKey
 
 	key *ecdsa.PrivateKey
 }
@@ -107,9 +108,13 @@ func newFakeAS(t *testing.T) *fakeAS {
 		writeJSONResponse(w, http.StatusOK, md)
 	})
 	as.mux.HandleFunc("/jwks", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSONResponse(w, http.StatusOK, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{
-			Key: &as.key.PublicKey, KeyID: "k1", Algorithm: "ES256", Use: "sig",
-		}}})
+		as.mu.Lock()
+		keys := as.jwks
+		as.mu.Unlock()
+		if keys == nil {
+			keys = []jose.JSONWebKey{{Key: &as.key.PublicKey, KeyID: "k1", Algorithm: "ES256", Use: "sig"}}
+		}
+		writeJSONResponse(w, http.StatusOK, jose.JSONWebKeySet{Keys: keys})
 	})
 	return as
 }
@@ -132,6 +137,13 @@ func (as *fakeAS) setMetadata(k string, v any) {
 		return
 	}
 	as.metadata[k] = v
+}
+
+// setJWKS replaces the server's own key in its JWKS.
+func (as *fakeAS) setJWKS(keys ...jose.JSONWebKey) {
+	as.mu.Lock()
+	defer as.mu.Unlock()
+	as.jwks = keys
 }
 
 func (as *fakeAS) handle(path string, h http.HandlerFunc) { as.mux.HandleFunc(path, h) }
