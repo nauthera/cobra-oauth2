@@ -7,9 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -314,29 +314,10 @@ func (c *Client) jwksKeys(ctx context.Context, jwksURL string, refetch bool) ([]
 	return keys, true, nil
 }
 
-// maxAgeBits bounds max_age to 2^32-1 seconds, about 136 years, which keeps
-// the duration arithmetic far from overflowing.
-const maxAgeBits = 32
-
-// parseMaxAge reads the max_age values of the authorization parameters
-// (OIDC Core § 3.1.2.1: a number of seconds). With several values the
-// smallest wins, the strictest reading. set is false when there is none.
-func parseMaxAge(values []string) (maxAge time.Duration, set bool, err error) {
-	for _, v := range values {
-		secs, perr := strconv.ParseUint(v, 10, maxAgeBits)
-		if perr != nil {
-			return 0, false, fmt.Errorf("max_age %q is not a whole number of seconds", sanitize(v, maxURILen))
-		}
-		if d := time.Duration(secs) * time.Second; !set || d < maxAge {
-			maxAge, set = d, true
-		}
-	}
-	return maxAge, set, nil
-}
-
 // checkAuthTime applies OIDC Core § 3.1.3.7 rule 13 to a login that sent
-// max_age: the ID token must carry auth_time, and the authentication must be
-// no older than max_age plus the leeway.
+// max_age: the ID token must carry auth_time, not in the future beyond the
+// leeway, and the authentication must be no older than max_age plus the
+// leeway.
 func checkAuthTime(raw map[string]any, maxAge, leeway time.Duration, now time.Time) error {
 	v, present := raw["auth_time"]
 	if !present {
@@ -346,8 +327,13 @@ func checkAuthTime(raw map[string]any, maxAge, leeway time.Duration, now time.Ti
 	if !ok || secs < 0 || secs > 1<<40 {
 		return fmt.Errorf("%w: auth_time is not a time", ErrInvalidIDToken)
 	}
-	authTime := time.Unix(int64(secs), 0)
-	if now.Sub(authTime) > maxAge+leeway {
+	whole, frac := math.Modf(secs)
+	authTime := time.Unix(int64(whole), int64(frac*float64(time.Second)))
+	if authTime.After(now.Add(leeway)) {
+		return fmt.Errorf("%w: auth_time is in the future", ErrInvalidIDToken)
+	}
+	// Not maxAge+leeway: a large skew must not overflow the sum.
+	if age := now.Sub(authTime); age > maxAge && age-maxAge > leeway {
 		return fmt.Errorf("%w: authenticated at %s, more than max_age (%s) ago",
 			ErrInvalidIDToken, authTime.UTC().Format(time.RFC3339), maxAge)
 	}

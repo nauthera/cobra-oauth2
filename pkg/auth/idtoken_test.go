@@ -125,6 +125,9 @@ func TestCheckAuthTime(t *testing.T) {
 		skew   = time.Minute
 	)
 	ago := func(d time.Duration) map[string]any { return map[string]any{"auth_time": float64(now.Add(-d).Unix())} }
+	fractional := func(d time.Duration) map[string]any {
+		return map[string]any{"auth_time": float64(now.Add(-d).UnixNano()) / float64(time.Second)}
+	}
 	cases := []struct {
 		name   string
 		claims map[string]any
@@ -137,7 +140,12 @@ func TestCheckAuthTime(t *testing.T) {
 		{"inside max_age plus skew", ago(maxAge + skew - time.Second), maxAge, true},
 		{"at max_age plus skew", ago(maxAge + skew), maxAge, true},
 		{"past max_age plus skew", ago(maxAge + skew + time.Second), maxAge, false},
+		{"fractional second still inside max_age plus skew", fractional(maxAge + skew - 250*time.Millisecond), maxAge, true},
+		{"fractional second past max_age plus skew", fractional(maxAge + skew + 250*time.Millisecond), maxAge, false},
 		{"long ago", ago(24 * time.Hour), maxAge, false},
+		{"inside skew in the future", ago(-skew), maxAge, true},
+		{"past skew in the future", ago(-skew - time.Second), maxAge, false},
+		{"largest max_age, just authenticated", ago(0), 4294967295 * time.Second, true},
 		{"missing", map[string]any{"sub": "u"}, maxAge, false},
 		{"null", map[string]any{"auth_time": nil}, maxAge, false},
 		{"a string", map[string]any{"auth_time": "1893499200"}, maxAge, false},
@@ -159,6 +167,12 @@ func TestCheckAuthTime(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a huge skew does not overflow", func(t *testing.T) {
+		t.Parallel()
+		if err := checkAuthTime(ago(time.Hour), 4294967295*time.Second, 1<<62, now); err != nil {
+			t.Fatalf("checkAuthTime: %v", err)
+		}
+	})
 }
 
 func TestParseMaxAge(t *testing.T) {

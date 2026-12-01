@@ -90,6 +90,42 @@ func FuzzDecodeTokenResponse(f *testing.F) {
 	})
 }
 
+func FuzzMaxAgeAuthTime(f *testing.F) {
+	f.Add("300", int64(60), []byte(`{"auth_time":1893499200}`))
+	f.Add("0", int64(0), []byte(`{"auth_time":1893499200.5}`))
+	f.Add("4294967295", int64(1<<40), []byte(`{"auth_time":0}`))
+	f.Add("300", int64(60), []byte(`{"auth_time":"1893499200"}`))
+	f.Add("300", int64(60), []byte(`{"auth_time":null}`))
+	f.Add("300", int64(60), []byte(`{"auth_time":-1e309}`))
+	f.Add("-1", int64(60), []byte(`{"auth_time":1e30}`))
+	f.Add("\u001b[31m", int64(60), []byte(`{}`))
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	f.Fuzz(func(t *testing.T, maxAge string, leewaySecs int64, claims []byte) {
+		d, set, err := parseMaxAge([]string{maxAge})
+		if err != nil {
+			assertPrintable(t, "max_age error", err.Error())
+			return
+		}
+		if !set || d < 0 {
+			t.Fatalf("parseMaxAge(%q) = %v, %v", maxAge, d, set)
+		}
+		var raw map[string]any
+		if json.Unmarshal(claims, &raw) != nil {
+			return
+		}
+		leeway := time.Duration(leewaySecs) * time.Second
+		if leeway < 0 {
+			leeway = 0
+		}
+		if err := checkAuthTime(raw, d, leeway, now); err != nil {
+			if !errors.Is(err, ErrInvalidIDToken) {
+				t.Fatalf("checkAuthTime: err = %v, want ErrInvalidIDToken", err)
+			}
+			assertPrintable(t, "auth_time error", err.Error())
+		}
+	})
+}
+
 func FuzzParseDeviceAuthorization(f *testing.F) {
 	f.Add([]byte(`{"device_code":"d","user_code":"WDJB-MJHT","verification_uri":"https://as.example/device","verification_uri_complete":"https://as.example/device?c=1","expires_in":900,"interval":5}`))
 	f.Add([]byte(`{"device_code":"d","user_code":"A","verification_url":"https://as.example/device","expires_in":"1800","interval":"5"}`))
