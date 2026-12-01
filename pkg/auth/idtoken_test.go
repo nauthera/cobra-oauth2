@@ -49,6 +49,8 @@ func TestVerifyIDToken(t *testing.T) {
 		{"azp is another client", with(func(c map[string]any) { c["azp"] = "other" }), "", false},
 		{"expired", with(func(c map[string]any) { c["exp"] = now.Add(-2 * time.Hour).Unix() }), "", false},
 		{"no exp", with(func(c map[string]any) { delete(c, "exp") }), "", false},
+		{"no iat", with(func(c map[string]any) { delete(c, "iat") }), "", false},
+		{"iat within leeway", with(func(c map[string]any) { c["iat"] = now.Add(30 * time.Second).Unix() }), "", true},
 		{"issued in the future", with(func(c map[string]any) { c["iat"] = now.Add(time.Hour).Unix() }), "", false},
 		{"nonce mismatch", with(func(c map[string]any) { c["nonce"] = "other" }), "n-1", false},
 		{"nonce missing", with(func(map[string]any) {}), "n-1", false},
