@@ -395,13 +395,13 @@ func WithResource(resources ...string) Option {
 // as prompt or access_type. Parameters the flow sets itself win.
 //
 // When max_age is sent (a whole number of seconds up to 4294967295, OIDC
-// Core § 3.1.2.1), a login fails with [ErrInvalidIDToken] unless its ID
-// token has an auth_time no older than max_age plus the [WithClockSkew]
-// leeway. A login that requested openid but got no ID token fails too.
-// Nothing is checked when openid was not requested or [WithIDTokenValidation]
-// is off. A refresh is not checked either: its ID token keeps the original
-// auth_time (§ 12.2). A malformed max_age makes [NewClient] fail with
-// [ErrInvalidConfig].
+// Core § 3.1.2.1), a login that returns an ID token fails with
+// [ErrInvalidIDToken] unless the token has an auth_time no older than
+// max_age plus the [WithClockSkew] leeway. A login that returns no ID token
+// fails too when the granted scope includes openid. Neither is checked when
+// [WithIDTokenValidation] is off. A refresh is not checked either: its ID
+// token keeps the original auth_time (§ 12.2). A malformed max_age makes
+// [NewClient] fail with [ErrInvalidConfig].
 func WithAuthParam(key, value string) Option {
 	return func(c *config) {
 		if c.authParams == nil {
