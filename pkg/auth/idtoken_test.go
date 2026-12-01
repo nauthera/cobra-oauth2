@@ -116,3 +116,81 @@ func TestIDTokenIssuerExceptions(t *testing.T) {
 		t.Fatal("Google's legacy issuer refused")
 	}
 }
+
+func TestCheckAuthTime(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	const (
+		maxAge = 5 * time.Minute
+		skew   = time.Minute
+	)
+	ago := func(d time.Duration) map[string]any { return map[string]any{"auth_time": float64(now.Add(-d).Unix())} }
+	cases := []struct {
+		name   string
+		claims map[string]any
+		maxAge time.Duration
+		ok     bool
+	}{
+		{"just authenticated", ago(0), maxAge, true},
+		{"inside max_age", ago(maxAge - time.Second), maxAge, true},
+		{"at max_age", ago(maxAge), maxAge, true},
+		{"inside max_age plus skew", ago(maxAge + skew - time.Second), maxAge, true},
+		{"at max_age plus skew", ago(maxAge + skew), maxAge, true},
+		{"past max_age plus skew", ago(maxAge + skew + time.Second), maxAge, false},
+		{"long ago", ago(24 * time.Hour), maxAge, false},
+		{"missing", map[string]any{"sub": "u"}, maxAge, false},
+		{"null", map[string]any{"auth_time": nil}, maxAge, false},
+		{"a string", map[string]any{"auth_time": "1893499200"}, maxAge, false},
+		{"negative", map[string]any{"auth_time": float64(-1)}, maxAge, false},
+		{"max_age 0, now", ago(0), 0, true},
+		{"max_age 0, inside skew", ago(skew), 0, true},
+		{"max_age 0, past skew", ago(skew + time.Second), 0, false},
+		{"max_age 0, missing", map[string]any{}, 0, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := checkAuthTime(tc.claims, tc.maxAge, skew, now)
+			if tc.ok && err != nil {
+				t.Fatalf("checkAuthTime: %v", err)
+			}
+			if !tc.ok && !errors.Is(err, ErrInvalidIDToken) {
+				t.Fatalf("checkAuthTime: err = %v, want ErrInvalidIDToken", err)
+			}
+		})
+	}
+}
+
+func TestParseMaxAge(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		values []string
+		want   time.Duration
+		set    bool
+		ok     bool
+	}{
+		{"none", nil, 0, false, true},
+		{"seconds", []string{"300"}, 5 * time.Minute, true, true},
+		{"zero", []string{"0"}, 0, true, true},
+		{"the strictest of several", []string{"600", "30", "300"}, 30 * time.Second, true, true},
+		{"largest accepted", []string{"4294967295"}, 4294967295 * time.Second, true, true},
+		{"too large", []string{"4294967296"}, 0, false, false},
+		{"negative", []string{"-1"}, 0, false, false},
+		{"fraction", []string{"1.5"}, 0, false, false},
+		{"empty", []string{""}, 0, false, false},
+		{"text", []string{"soon"}, 0, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, set, err := parseMaxAge(tc.values)
+			if (err == nil) != tc.ok {
+				t.Fatalf("parseMaxAge(%q): err = %v, want ok = %v", tc.values, err, tc.ok)
+			}
+			if got != tc.want || set != tc.set {
+				t.Fatalf("parseMaxAge(%q) = %v, %v; want %v, %v", tc.values, got, set, tc.want, tc.set)
+			}
+		})
+	}
+}

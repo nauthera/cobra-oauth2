@@ -212,6 +212,88 @@ func TestIDTokenValidationOptions(t *testing.T) {
 	}
 }
 
+// OIDC Core § 3.1.2.1 and § 3.1.3.7 rule 13: a login that sent max_age
+// needs an auth_time that is recent enough.
+func TestBrowserLoginChecksAuthTimeAgainstMaxAge(t *testing.T) {
+	t.Parallel()
+	start := oauthtest.DefaultStart
+	cases := []struct {
+		name   string
+		claims map[string]any
+		opts   []auth.Option
+		ok     bool
+	}{
+		{"recent auth_time", map[string]any{"auth_time": start.Unix()}, nil, true},
+		{"old auth_time", map[string]any{"auth_time": start.Add(-time.Hour).Unix()}, nil, false},
+		{
+			"auth_time past max_age plus a longer skew",
+			map[string]any{"auth_time": start.Add(-time.Hour).Unix()},
+			[]auth.Option{auth.WithClockSkew(2 * time.Hour)},
+			true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := plainEnv(t, func(c *oauthtest.Config) { c.IDTokenClaims = tc.claims })
+			c := e.newClient(t, append([]auth.Option{
+				auth.WithFlow(auth.FlowBrowser), auth.WithBrowser(true),
+				auth.WithBrowserOpener(e.as.OpenBrowser), auth.WithAuthParam("max_age", "300"),
+			}, tc.opts...)...)
+			_, err := c.Login(t.Context())
+			if got := e.as.Requests(oauthtest.EndpointAuthorization)[0].Query.Get("max_age"); got != "300" {
+				t.Fatalf("authorization request max_age = %q, want 300", got)
+			}
+			if tc.ok && err != nil {
+				t.Fatalf("Login: %v", err)
+			}
+			if !tc.ok {
+				wantErr(t, err, auth.ErrInvalidIDToken)
+				if _, err := c.StoredToken(t.Context()); !errors.Is(err, auth.ErrNotLoggedIn) {
+					t.Fatalf("StoredToken after a refused login: err = %v, want ErrNotLoggedIn", err)
+				}
+			}
+		})
+	}
+}
+
+func TestLoginWithoutMaxAgeIgnoresAuthTime(t *testing.T) {
+	t.Parallel()
+	e := plainEnv(t, func(c *oauthtest.Config) {
+		c.IDTokenClaims = map[string]any{"auth_time": oauthtest.DefaultStart.Add(-24 * time.Hour).Unix()}
+	})
+	c := e.newClient(t, auth.WithFlow(auth.FlowBrowser), auth.WithBrowser(true), auth.WithBrowserOpener(e.as.OpenBrowser))
+	mustLogin(t, c)
+}
+
+func TestMaxAgeMustBeWholeSeconds(t *testing.T) {
+	t.Parallel()
+	for _, v := range []string{"", "-1", "1.5", "soon"} {
+		_, err := auth.NewClient(auth.WithClientID("c"), auth.WithIssuer("https://as.example"), auth.WithAuthParam("max_age", v))
+		wantErr(t, err, auth.ErrInvalidConfig)
+	}
+}
+
+// OIDC Core § 12.2: a refreshed ID token keeps the original auth_time, so a
+// refresh long after max_age still succeeds.
+func TestRefreshAfterMaxAgeSucceeds(t *testing.T) {
+	t.Parallel()
+	e := plainEnv(t, func(c *oauthtest.Config) {
+		c.IDTokenClaims = map[string]any{"auth_time": oauthtest.DefaultStart.Unix()}
+	})
+	c := e.newClient(t, auth.WithFlow(auth.FlowBrowser), auth.WithBrowser(true), auth.WithBrowserOpener(e.as.OpenBrowser),
+		auth.WithAuthParam("max_age", "300"))
+	first := mustLogin(t, c)
+	e.clock.Advance(30 * time.Minute)
+	next, err := c.Token(t.Context())
+	if err != nil {
+		t.Fatalf("Token after max_age passed: %v", err)
+	}
+	if next.AccessToken == first.AccessToken || next.IDToken == "" {
+		t.Fatal("Token did not refresh, so the refresh path was not exercised")
+	}
+}
+
 func TestWithExpirySkew(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

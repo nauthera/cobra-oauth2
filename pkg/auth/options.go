@@ -121,6 +121,8 @@ type config struct {
 	audience        string
 	resources       []string
 	authParams      url.Values
+	maxAge          time.Duration // from the max_age auth param; see maxAgeSet
+	maxAgeSet       bool
 	tokenParams     url.Values
 	flow            Flow
 	redirectHost    string
@@ -391,6 +393,12 @@ func WithResource(resources ...string) Option {
 // WithAuthParam adds a parameter to the authorization request (browser
 // flow) and the device authorization request, for provider extensions such
 // as prompt or access_type. Parameters the flow sets itself win.
+//
+// When max_age is sent (a whole number of seconds, OIDC Core § 3.1.2.1), a
+// login fails with [ErrInvalidIDToken] unless the ID token has an auth_time
+// no older than max_age plus the [WithClockSkew] leeway. Refreshes keep the
+// original auth_time (§ 12.2) and are not checked. A malformed max_age makes
+// [NewClient] fail with [ErrInvalidConfig].
 func WithAuthParam(key, value string) Option {
 	return func(c *config) {
 		if c.authParams == nil {

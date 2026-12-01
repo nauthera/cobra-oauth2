@@ -201,6 +201,10 @@ func (cfg *config) validate() error {
 			return configErr("invalid scope %q", s)
 		}
 	}
+	var err error
+	if cfg.maxAge, cfg.maxAgeSet, err = parseMaxAge(cfg.authParams["max_age"]); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
+	}
 	return nil
 }
 
