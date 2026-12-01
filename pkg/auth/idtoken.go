@@ -354,7 +354,7 @@ func (c *Client) checkIDToken(ctx context.Context, tok, prev *storage.Token, non
 	if tok.IDToken == "" {
 		// OIDC Core § 3.1.3.3: an openid login returns an ID token. A server
 		// that leaves it out would skip the auth_time check.
-		if prev == nil && c.cfg.maxAgeSet && slices.Contains(strings.Fields(tok.Scope), "openid") {
+		if prev == nil && c.cfg.maxAgeSet && hasScope(strings.Fields(tok.Scope), "openid") {
 			return fmt.Errorf("%w: max_age was sent but the token response has no ID token", ErrInvalidIDToken)
 		}
 		return nil
