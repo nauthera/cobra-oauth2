@@ -207,7 +207,10 @@ func (c *Client) checkClaims(md *Metadata, rc *rawClaims, nonce string) error {
 	if !now.Add(-leeway).Before(rc.Exp.t) {
 		return fmt.Errorf("%w: expired at %s", ErrInvalidIDToken, rc.Exp.t.UTC().Format(time.RFC3339))
 	}
-	if rc.Iat.set && rc.Iat.t.After(now.Add(leeway)) {
+	if !rc.Iat.set {
+		return fmt.Errorf("%w: no iat", ErrInvalidIDToken)
+	}
+	if rc.Iat.t.After(now.Add(leeway)) {
 		return fmt.Errorf("%w: issued in the future", ErrInvalidIDToken)
 	}
 	if rc.Nbf.set && rc.Nbf.t.After(now.Add(leeway)) {
