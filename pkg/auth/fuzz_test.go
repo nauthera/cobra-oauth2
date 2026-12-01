@@ -1,8 +1,15 @@
 package auth
 
 import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,6 +17,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	jose "github.com/go-jose/go-jose/v4"
 
 	"github.com/nauthera/cobra-oauth2/pkg/storage"
 )
@@ -304,6 +313,118 @@ func FuzzIntrospection(f *testing.F) {
 		}
 		if !in.Active && (in.Scope != "" || in.ClientID != "" || !in.Expiry.IsZero()) {
 			t.Fatalf("an inactive token reported details: %+v", in)
+		}
+	})
+}
+
+// A stored ID token is read back unverified by `auth status`: its claims are
+// server-controlled text printed to a terminal.
+func FuzzIDTokenClaims(f *testing.F) {
+	// RFC 7519 § 4.1.3: aud is a string or an array of strings.
+	f.Add([]byte(`{"iss":"https://as.example","sub":"alice","aud":"c","exp":1900000000,"iat":1800000000,"email":"a@example.com","name":"Alice"}`))
+	f.Add([]byte(`{"sub":"alice","aud":["c","api"],"exp":1900000000}`))
+	// RFC 7519 § 2: NumericDate may hold a fraction.
+	f.Add([]byte(`{"sub":"alice","aud":"c","exp":1900000000.75,"iat":1.8e9,"nbf":0}`))
+	f.Add([]byte(`{"sub":"alice","preferred_username":"al","email_verified":"true"}`))
+	// Wrong types and odd values.
+	f.Add([]byte(`{"aud":5}`))
+	f.Add([]byte(`{"aud":["c",7]}`))
+	f.Add([]byte(`{"exp":"soon"}`))
+	f.Add([]byte(`{"exp":-1e300,"iat":1e300}`))
+	f.Add([]byte(`{"sub":"\u001b[31mred\u202e","email":"a\u0085b","name":"\u2028x\u200b"}`))
+	f.Add([]byte(`{"sub":` + "\"\x1b]8;;https://evil\x07\"" + `}`))
+	f.Add([]byte(`[]`))
+	f.Add([]byte(`{"sub":`))
+	f.Add([]byte{0xff, 0xfe})
+	c, err := NewClient(WithIssuer("https://as.example"), WithClientID("c"), WithStorage(storage.NewMemory()))
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Fuzz(func(t *testing.T, payload []byte) {
+		ctx := t.Context()
+		raw := "e30." + base64.RawURLEncoding.EncodeToString(payload) + ".sig"
+		if _, err := unverifiedClaims(raw); err != nil {
+			if !errors.Is(err, ErrInvalidIDToken) {
+				t.Fatalf("unverifiedClaims: err = %v, want ErrInvalidIDToken", err)
+			}
+			assertPrintable(t, "claims error", err.Error())
+			assertNoSecrets(t, "claims error", err.Error(), raw)
+		}
+		if err := c.save(ctx, &storage.Token{AccessToken: "a", TokenType: TokenTypeBearer, IDToken: raw}); err != nil {
+			t.Fatal(err)
+		}
+		st, err := c.Status(ctx)
+		if err != nil {
+			t.Fatalf("Status: %v", err)
+		}
+		assertPrintable(t, "subject", st.Subject)
+		assertPrintable(t, "email", st.Email)
+		assertPrintable(t, "name", st.Name)
+	})
+}
+
+// RFC 7517 § 5: a JWK Set may hold keys of types the library does not know.
+func FuzzJWKS(f *testing.F) {
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		f.Fatal(err)
+	}
+	edPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		f.Fatal(err)
+	}
+	set, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+		{Key: ecKey.Public(), KeyID: "ec", Algorithm: string(jose.ES256), Use: "sig"},
+		{Key: edPub, KeyID: "ed", Algorithm: string(jose.EdDSA), Use: "sig"},
+	}})
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(set)
+	// A key type the library does not know next to a known one.
+	f.Add([]byte(`{"keys":[{"kty":"OKP","crv":"X25519","x":"hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo","use":"enc"},` +
+		`{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0","kid":"k"}]}`))
+	f.Add([]byte(`{"keys":[{"kty":"foo"}]}`))
+	f.Add([]byte(`{"keys":[{"kty":"RSA","n":"","e":""}]}`))
+	f.Add([]byte(`{"keys":[{"kty":"EC","kid":"\u001b[31m\u202e","crv":"P-1","x":"","y":""}]}`))
+	f.Add([]byte(`{"keys":[]}`))
+	f.Add([]byte(`{"keys":null}`))
+	f.Add([]byte(`{"keys":"x"}`))
+	f.Add([]byte(`{"keys":[1,"a",null,[]]}`))
+	f.Add([]byte(`[]`))
+	f.Add([]byte(`{"keys":`))
+	f.Add([]byte{0x1b, '[', '3', '1', 'm'})
+	const jwksURL = "https://as.example/jwks"
+	var body []byte
+	hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(bytes.NewReader(body)), Request: r,
+		}, nil
+	})}
+	c, err := NewClient(WithIssuer("https://as.example"), WithClientID("c"), WithStorage(storage.NewMemory()),
+		WithJWKSURL(jwksURL), WithHTTPClient(hc))
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		body = b
+		c.jwks = nil // fetch again for every input
+		keys, fresh, err := c.jwksKeys(t.Context(), jwksURL, false)
+		if err != nil {
+			assertPrintable(t, "JWKS error", err.Error())
+			if keys != nil || c.jwks != nil {
+				t.Fatal("keys cached or returned with an error")
+			}
+			return
+		}
+		if !fresh || c.jwks == nil {
+			t.Fatal("a fetched key set was not cached")
+		}
+		for _, k := range keys {
+			if k.Key == nil {
+				t.Fatalf("an empty key was kept: %+v", k)
+			}
 		}
 	})
 }
