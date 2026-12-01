@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nauthera/cobra-oauth2/internal/oauthtest"
 	"github.com/nauthera/cobra-oauth2/pkg/storage"
 )
 
@@ -323,5 +324,52 @@ func TestLogoutCommandNoBrowser(t *testing.T) {
 	if !strings.Contains(stderr, "To sign out of the provider in your browser too, open:") ||
 		!strings.Contains(stderr, as.URL+"/logout?") {
 		t.Fatalf("sign-out URL not printed:\n%s", stderr)
+	}
+}
+
+// completeFlow runs cobra's hidden completion command for
+// "auth login --flow " and returns what it prints for the shell.
+func completeFlow(t *testing.T, opts ...Option) string {
+	t.Helper()
+	root := &cobra.Command{Use: "mycli", SilenceErrors: true}
+	root.AddCommand(NewAuthCommand(opts...))
+	var out, errOut bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetArgs([]string{cobra.ShellCompRequestCmd, "auth", "login", "--flow", ""})
+	if err := root.ExecuteContext(t.Context()); err != nil {
+		t.Fatalf("__complete: %v\nstderr: %s", err, errOut.String())
+	}
+	return out.String()
+}
+
+func TestLoginCompletesFlowValues(t *testing.T) {
+	t.Parallel()
+	want := "auto\ndevice\nbrowser\nclient-credentials\n:4\n"
+	if got := completeFlow(t); got != want {
+		t.Fatalf("completion of --flow printed %q, want %q", got, want)
+	}
+}
+
+func TestLoginFlowCompletionMakesNoRequest(t *testing.T) {
+	t.Parallel()
+	as := oauthtest.New(t, oauthtest.Config{})
+	store := newRecordingStore()
+	got := completeFlow(t, WithIssuer(as.Issuer()), WithClientID(oauthtest.DefaultClientID),
+		WithHTTPClient(as.Client()), WithStorage(store), WithBrowser(false))
+	if !strings.HasSuffix(got, "client-credentials\n:4\n") {
+		t.Fatalf("completion of --flow printed %q", got)
+	}
+	for _, ep := range []oauthtest.Endpoint{
+		oauthtest.EndpointDiscovery, oauthtest.EndpointAuthorization, oauthtest.EndpointToken,
+		oauthtest.EndpointDeviceAuthorization, oauthtest.EndpointRevocation, oauthtest.EndpointIntrospection,
+		oauthtest.EndpointUserInfo, oauthtest.EndpointJWKS, oauthtest.EndpointPAR, oauthtest.EndpointEndSession,
+	} {
+		if n := len(as.Requests(ep)); n != 0 {
+			t.Errorf("completion sent %d requests to %s", n, ep)
+		}
+	}
+	if len(store.calls) != 0 {
+		t.Errorf("completion used the token store: %v", store.calls)
 	}
 }
