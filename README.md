@@ -261,7 +261,7 @@ too. Put it first, because options after it override what it sets.
 | `WithScopes(s...)` | `openid offline_access` (presets may differ); none for client credentials | The scopes to request. |
 | `WithAudience(aud)` | | Sends the `audience` parameter (Auth0 and others) with the authorization, device authorization and client credentials requests. Tokens are stored per audience. |
 | `WithResource(uri...)` | | RFC 8707 resource indicators. Tokens are stored per resource set. |
-| `WithAuthParam(k, v)` | | An extra parameter for the authorization and device requests, such as `prompt` or `access_type`. |
+| `WithAuthParam(k, v)` | | An extra parameter for the authorization and device requests, such as `prompt` or `access_type`. With `max_age`, a login whose ID token has no recent `auth_time` fails with `ErrInvalidIDToken`. |
 | `WithTokenParam(k, v)` | | An extra parameter for every token request. |
 
 **Flow and user interaction**
