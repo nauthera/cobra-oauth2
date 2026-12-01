@@ -133,6 +133,8 @@ the code shown here. Use --flow to choose explicitly.`,
 	f.BoolVar(&noBrowser, "no-browser", false, "do not open a browser; print the URL instead")
 	f.BoolVar(&qr, "qr", false, "print a QR code of the verification URL (device flow)")
 	f.StringSliceVar(&scopes, "scopes", nil, "scopes to request, replacing the defaults (comma-separated)")
+	flows := []string{string(FlowAuto), string(FlowDevice), string(FlowBrowser), string(FlowClientCredentials)}
+	_ = cmd.RegisterFlagCompletionFunc("flow", cobra.FixedCompletions(flows, cobra.ShellCompDirectiveNoFileComp))
 	return cmd
 }
 
