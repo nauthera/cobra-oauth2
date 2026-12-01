@@ -257,6 +257,36 @@ func TestBrowserLoginChecksAuthTimeAgainstMaxAge(t *testing.T) {
 	}
 }
 
+func TestMaxAgeLoginWithoutIDToken(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		opts []auth.Option
+		ok   bool
+	}{
+		{"openid requested", nil, false},
+		{"openid requested, validation off", []auth.Option{auth.WithIDTokenValidation(false)}, true},
+		{"openid not requested", []auth.Option{auth.WithScopes("profile")}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := plainEnv(t, func(c *oauthtest.Config) { c.NoIDTokens = true })
+			c := e.newClient(t, append([]auth.Option{
+				auth.WithFlow(auth.FlowBrowser), auth.WithBrowser(true),
+				auth.WithBrowserOpener(e.as.OpenBrowser), auth.WithAuthParam("max_age", "300"),
+			}, tc.opts...)...)
+			_, err := c.Login(t.Context())
+			if tc.ok && err != nil {
+				t.Fatalf("Login: %v", err)
+			}
+			if !tc.ok {
+				wantErr(t, err, auth.ErrInvalidIDToken)
+			}
+		})
+	}
+}
+
 func TestLoginWithoutMaxAgeIgnoresAuthTime(t *testing.T) {
 	t.Parallel()
 	e := plainEnv(t, func(c *oauthtest.Config) {
