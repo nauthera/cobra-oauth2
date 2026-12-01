@@ -287,6 +287,41 @@ func TestMaxAgeLoginWithoutIDToken(t *testing.T) {
 	}
 }
 
+// OIDC Core § 3.1.3.3: a browser login that asked for openid sent a nonce
+// and must get an ID token back, or the nonce check never runs.
+func TestOpenIDBrowserLoginWithoutIDToken(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		opts []auth.Option
+		ok   bool
+	}{
+		{"openid requested", nil, false},
+		{"openid requested, validation off", []auth.Option{auth.WithIDTokenValidation(false)}, true},
+		{"openid not requested", []auth.Option{auth.WithScopes("profile")}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := plainEnv(t, func(c *oauthtest.Config) { c.NoIDTokens = true })
+			c := e.newClient(t, append([]auth.Option{
+				auth.WithFlow(auth.FlowBrowser), auth.WithBrowser(true), auth.WithBrowserOpener(e.as.OpenBrowser),
+			}, tc.opts...)...)
+			_, err := c.Login(t.Context())
+			if tc.ok {
+				if err != nil {
+					t.Fatalf("Login: %v", err)
+				}
+				return
+			}
+			wantErr(t, err, auth.ErrInvalidIDToken)
+			if _, err := e.store.Get(t.Context(), c.StorageKey()); !errors.Is(err, storage.ErrNotFound) {
+				t.Fatalf("stored token after a refused login: err = %v", err)
+			}
+		})
+	}
+}
+
 func TestLoginWithoutMaxAgeIgnoresAuthTime(t *testing.T) {
 	t.Parallel()
 	e := plainEnv(t, func(c *oauthtest.Config) {
