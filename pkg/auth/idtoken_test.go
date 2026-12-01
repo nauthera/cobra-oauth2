@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -169,7 +170,7 @@ func TestCheckAuthTime(t *testing.T) {
 	}
 	t.Run("a huge skew does not overflow", func(t *testing.T) {
 		t.Parallel()
-		if err := checkAuthTime(ago(time.Hour), 4294967295*time.Second, 1<<62, now); err != nil {
+		if err := checkAuthTime(ago(time.Hour), 4294967295*time.Second, math.MaxInt64, now); err != nil {
 			t.Fatalf("checkAuthTime: %v", err)
 		}
 	})

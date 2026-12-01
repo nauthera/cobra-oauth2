@@ -220,7 +220,7 @@ func parseMaxAge(values []string) (maxAge time.Duration, set bool, err error) {
 	for _, v := range values {
 		secs, perr := strconv.ParseUint(v, 10, maxAgeBits)
 		if perr != nil {
-			return 0, false, fmt.Errorf("max_age %q is not a whole number of seconds", sanitize(v, maxURILen))
+			return 0, false, fmt.Errorf("max_age %q must be a whole number of seconds from 0 to 4294967295", sanitize(v, maxURILen))
 		}
 		if d := time.Duration(secs) * time.Second; !set || d < maxAge {
 			maxAge, set = d, true
