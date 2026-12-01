@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -313,17 +314,59 @@ func (c *Client) jwksKeys(ctx context.Context, jwksURL string, refetch bool) ([]
 	return keys, true, nil
 }
 
+// checkAuthTime applies OIDC Core § 3.1.3.7 rule 13 to a login that sent
+// max_age: the ID token must carry auth_time, not in the future beyond the
+// leeway, and the authentication must be no older than max_age plus the
+// leeway.
+func checkAuthTime(raw map[string]any, maxAge, leeway time.Duration, now time.Time) error {
+	v, present := raw["auth_time"]
+	if !present {
+		return fmt.Errorf("%w: max_age was sent but the ID token has no auth_time", ErrInvalidIDToken)
+	}
+	secs, ok := v.(float64)
+	if !ok || secs < 0 || secs > 1<<40 {
+		return fmt.Errorf("%w: auth_time is not a time", ErrInvalidIDToken)
+	}
+	whole, frac := math.Modf(secs)
+	authTime := time.Unix(int64(whole), int64(frac*float64(time.Second)))
+	if authTime.After(now.Add(leeway)) {
+		return fmt.Errorf("%w: auth_time is in the future", ErrInvalidIDToken)
+	}
+	// Not maxAge+leeway: a large skew must not overflow the sum.
+	if age := now.Sub(authTime); age > maxAge && age-maxAge > leeway {
+		return fmt.Errorf("%w: authenticated at %s, more than max_age (%s) ago",
+			ErrInvalidIDToken, authTime.UTC().Format(time.RFC3339), maxAge)
+	}
+	return nil
+}
+
 // checkIDToken validates the ID token in tok, if there is one and
-// validation is enabled. On a refresh, prev is the token set being
-// replaced; the new ID token must then name the same issuer and subject
-// (OIDC Core § 12.2).
+// validation is enabled. A login (prev is nil) that sent max_age also
+// requires an ID token with a recent enough auth_time (OIDC Core § 3.1.3.7
+// rule 13), when the granted scope includes openid. On a
+// refresh, prev is the token set being replaced; the new ID token must then
+// name the same issuer and subject, and keeps the original auth_time, so it
+// is not checked against max_age (OIDC Core § 12.2).
 func (c *Client) checkIDToken(ctx context.Context, tok, prev *storage.Token, nonce string) error {
-	if tok.IDToken == "" || !c.cfg.verifyIDToken {
+	if !c.cfg.verifyIDToken {
+		return nil
+	}
+	if tok.IDToken == "" {
+		// OIDC Core § 3.1.3.3: an openid login returns an ID token. A server
+		// that leaves it out would skip the auth_time check.
+		if prev == nil && c.cfg.maxAgeSet && hasScope(strings.Fields(tok.Scope), "openid") {
+			return fmt.Errorf("%w: max_age was sent but the token response has no ID token", ErrInvalidIDToken)
+		}
 		return nil
 	}
 	claims, err := c.VerifyIDToken(ctx, tok.IDToken, nonce)
 	if err != nil {
 		return err
+	}
+	if prev == nil && c.cfg.maxAgeSet {
+		if err := checkAuthTime(claims.Raw, c.cfg.maxAge, c.cfg.idTokenLeeway, c.now()); err != nil {
+			return err
+		}
 	}
 	if prev != nil && prev.IDToken != "" {
 		if old, err := unverifiedClaims(prev.IDToken); err == nil &&

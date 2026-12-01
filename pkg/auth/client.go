@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -201,7 +202,31 @@ func (cfg *config) validate() error {
 			return configErr("invalid scope %q", s)
 		}
 	}
+	var err error
+	if cfg.maxAge, cfg.maxAgeSet, err = parseMaxAge(cfg.authParams["max_age"]); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
+	}
 	return nil
+}
+
+// maxAgeBits bounds max_age to 2^32-1 seconds, about 136 years, which keeps
+// the duration arithmetic far from overflowing.
+const maxAgeBits = 32
+
+// parseMaxAge reads the max_age values of the authorization parameters
+// (OIDC Core § 3.1.2.1: a number of seconds). With several values the
+// smallest wins, the strictest reading. set is false when there is none.
+func parseMaxAge(values []string) (maxAge time.Duration, set bool, err error) {
+	for _, v := range values {
+		secs, perr := strconv.ParseUint(v, 10, maxAgeBits)
+		if perr != nil {
+			return 0, false, fmt.Errorf("max_age %q must be a whole number of seconds from 0 to 4294967295", sanitize(v, maxURILen))
+		}
+		if d := time.Duration(secs) * time.Second; !set || d < maxAge {
+			maxAge, set = d, true
+		}
+	}
+	return maxAge, set, nil
 }
 
 // String describes the client without its secret.
