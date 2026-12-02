@@ -5,9 +5,12 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"errors"
 	"math"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,6 +210,38 @@ func TestParseMaxAge(t *testing.T) {
 			}
 			if got != tc.want || set != tc.set {
 				t.Fatalf("parseMaxAge(%q) = %v, %v; want %v, %v", tc.values, got, set, tc.want, tc.set)
+			}
+		})
+	}
+}
+
+func TestVerifyIDTokenRSAKeySize(t *testing.T) {
+	for _, tc := range []struct {
+		bits int
+		ok   bool
+	}{{1024, false}, {2048, true}} {
+		t.Run(strconv.Itoa(tc.bits), func(t *testing.T) {
+			key, err := rsa.GenerateKey(rand.Reader, tc.bits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			as := newFakeAS(t)
+			as.setMetadata("id_token_signing_alg_values_supported", []string{"RS256"})
+			as.setJWKS(jose.JSONWebKey{Key: &key.PublicKey, KeyID: "r1", Algorithm: "RS256", Use: "sig"})
+			env := newTestEnv(t, as)
+			raw := signJWT(t, jose.RS256, jose.JSONWebKey{Key: key, KeyID: "r1"}, as.validClaims(env.clock.Now()))
+			_, err = env.client.VerifyIDToken(context.Background(), raw, "")
+			if tc.ok {
+				if err != nil {
+					t.Fatalf("VerifyIDToken: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrInvalidIDToken) {
+				t.Fatalf("err = %v, want ErrInvalidIDToken", err)
+			}
+			if !strings.Contains(err.Error(), "1024 bits") || strings.Contains(err.Error(), key.N.String()[:12]) {
+				t.Fatalf("err = %v, want the key size and not the key", err)
 			}
 		})
 	}
