@@ -467,7 +467,7 @@ browser flow, and cobra's `cmd.SetOut`/`cmd.SetErr` to capture command output.
 | RFC 9207 Authorization server issuer identification | Supported |
 | OpenID Connect Core 1.0 ID token validation | Supported |
 | RFC 9449 DPoP | Supported (opt-in) |
-| RFC 9964 ML-DSA (post-quantum signatures) | ID tokens and DPoP proofs, with Go 1.27 or later |
+| RFC 9964 ML-DSA (post-quantum signatures) | Supported with Go 1.27 or later |
 | RFC 9126 Pushed authorization requests | Supported |
 | RFC 7523 JWT client authentication | Supported |
 | RFC 8707 Resource indicators | Supported |

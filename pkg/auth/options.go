@@ -298,8 +298,9 @@ func WithClientAuthenticator(a ClientAuthenticator) Option {
 // (private_key_jwt, RFC 7523 § 2.2 and OIDC Core § 9) instead of a shared
 // secret. keyID is the key's kid in the JWKS registered for the client; it
 // may be empty when the server holds a single key. The algorithm follows
-// from the key: ES256, ES384 or ES512 for ECDSA keys, EdDSA for Ed25519
-// and RS256 for RSA (PS256 when the server advertises only that). A new
+// from the key: ES256, ES384 or ES512 for ECDSA keys, EdDSA for Ed25519,
+// ML-DSA-44, ML-DSA-65 or ML-DSA-87 for a crypto/mldsa key (Go 1.27 or
+// later) and RS256 for RSA (PS256 when the server advertises only that). A new
 // assertion with a unique jti and a two-minute lifetime is minted for every
 // request. Its audience is the issuer by default; see
 // [WithAssertionAudience].

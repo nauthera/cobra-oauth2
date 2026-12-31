@@ -181,7 +181,8 @@ is exposed in two places:
   with ML-DSA are accepted when the program is built with Go 1.27 or later.
   Which algorithm signs them is the provider's choice. DPoP keys last one
   login and use ML-DSA only when the server advertises nothing else, because
-  of the size of the proofs.
+  of the size of the proofs. A client assertion uses the key you pass to
+  `WithPrivateKeyJWT`, which can be an ML-DSA key.
 
 PKCE, `state` and `nonce` rest on SHA-256 and random values, which quantum
 computers do not break. Signature algorithms per use are listed in

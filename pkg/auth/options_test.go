@@ -3,6 +3,8 @@ package auth_test
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
@@ -14,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	jose "github.com/go-jose/go-jose/v4"
 
 	"github.com/nauthera/cobra-oauth2/internal/mldsakey"
 	"github.com/nauthera/cobra-oauth2/internal/oauthtest"
@@ -260,6 +264,70 @@ func TestDPoPWithMLDSA(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPrivateKeyJWTWithMLDSA(t *testing.T) {
+	t.Parallel()
+	if len(mldsakey.Algorithms()) == 0 {
+		t.Skip("ML-DSA needs Go 1.27 or later")
+	}
+	key, err := mldsakey.Generate(jose.MLDSA65)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherKey, err := mldsakey.Generate(jose.MLDSA65)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newAssertionEnv := func(t *testing.T, registered crypto.Signer, advertised ...string) *env {
+		t.Helper()
+		e := plainEnv(t, func(c *oauthtest.Config) {
+			c.Clients = []oauthtest.Client{{ID: oauthtest.DefaultClientID, AssertionKey: registered.Public()}}
+		}, auth.WithFlow(auth.FlowClientCredentials), auth.WithPrivateKeyJWT(key, "pq-1"))
+		e.as.SetMetadata("token_endpoint_auth_signing_alg_values_supported", advertised)
+		return e
+	}
+
+	t.Run("accepted", func(t *testing.T) {
+		t.Parallel()
+		e := newAssertionEnv(t, key, "ES256", "ML-DSA-65")
+		// Two logins: the server refuses a replayed jti.
+		mustLogin(t, e.client)
+		mustLogin(t, e.client)
+	})
+	t.Run("not advertised", func(t *testing.T) {
+		t.Parallel()
+		e := newAssertionEnv(t, key, "ES256", "ML-DSA-44")
+		_, err := e.client.Login(t.Context())
+		wantErr(t, err, auth.ErrInvalidConfig)
+		if n := len(e.as.Requests(oauthtest.EndpointToken)); n != 0 {
+			t.Fatalf("%d token requests, want none", n)
+		}
+	})
+	t.Run("a refusal leaks nothing", func(t *testing.T) {
+		t.Parallel()
+		e := newAssertionEnv(t, otherKey, "ML-DSA-65")
+		_, err := e.client.Login(t.Context())
+		if oe := oauthErr(t, err); oe.Code != "invalid_client" {
+			t.Fatalf("error code %q, want invalid_client", oe.Code)
+		}
+		jwk, jerr := (&jose.JSONWebKey{Key: key}).MarshalJSON()
+		if jerr != nil {
+			t.Fatal(jerr)
+		}
+		var private struct {
+			Priv string `json:"priv"`
+		}
+		if jerr := json.Unmarshal(jwk, &private); jerr != nil || private.Priv == "" {
+			t.Fatalf("private JWK without priv: %v", jerr)
+		}
+		reqs := e.as.Requests(oauthtest.EndpointToken)
+		if len(reqs) == 0 {
+			t.Fatal("no token request")
+		}
+		assertNoSecret(t, "error and output", err.Error()+e.out.String()+e.errOut.String(),
+			private.Priv, reqs[0].Form.Get("client_assertion"))
+	})
 }
 
 // RFC 9449 § 5: a refresh token stays bound to its key, whatever algorithm a

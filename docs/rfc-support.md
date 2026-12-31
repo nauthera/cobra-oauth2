@@ -28,7 +28,7 @@ Status values:
 | [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207) Issuer identification | yes |
 | [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html) | yes (ID token validation; no UserInfo helper) |
 | [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449) DPoP | opt-in |
-| [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) ML-DSA for JOSE | partial (ID tokens and DPoP proofs, with Go 1.27 or later) |
+| [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) ML-DSA for JOSE | yes (ID tokens, DPoP proofs and client assertions, with Go 1.27 or later) |
 | [RFC 9126](https://www.rfc-editor.org/rfc/rfc9126) Pushed authorization requests | yes (automatic when required, opt-in otherwise) |
 | [RFC 7523](https://www.rfc-editor.org/rfc/rfc7523) JWT client authentication | opt-in |
 | [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) Resource indicators | opt-in |
@@ -183,7 +183,7 @@ with an older Go behaves as if ML-DSA did not exist.
 | --- | --- | --- |
 | ID tokens | yes | ML-DSA-44, ML-DSA-65 and ML-DSA-87, verified with an `AKP` key from the JWKS whose `alg` equals the token's. Built with an older Go, such a token is refused with `ErrInvalidIDToken`, and `AKP` keys in a JWKS are skipped, so tokens signed with other algorithms still validate. |
 | DPoP proofs | yes | Only when the server advertises no other algorithm the library supports. The public key and the signature travel in one header: about 6 KB with ML-DSA-44, 8 KB with ML-DSA-65 and 11 KB with ML-DSA-87, where common proxies refuse a header over 8 KB. Every token and resource request carries one, so behind such a proxy the login or the API call fails, with `WithDPoPAuto` too: it does not fall back to Bearer tokens. Raise the proxy's limit or leave DPoP off. A stored ML-DSA key read by a program built with an older Go means a new login (`ErrLoginRequired`). |
-| Client assertions | no | Use `WithClientAuthenticator`. |
+| Client assertions | yes | `WithPrivateKeyJWT` takes a `crypto/mldsa` private key and signs with the algorithm of its parameter set. |
 
 ## RFC 9126: Pushed authorization requests
 
@@ -199,7 +199,7 @@ with an older Go behaves as if ML-DSA did not exist.
 | --- | --- | --- |
 | § 2.2 Client assertion | yes | `WithPrivateKeyJWT(signer, kid)` for private_key_jwt. `WithAuthMethod(ClientAuthSecretJWT)` for client_secret_jwt (HMAC with the secret). |
 | § 3 Claims | yes | `iss` = `sub` = client ID, a unique `jti`, `iat`, and `exp` two minutes later. The `aud` is the issuer by default, following RFC 7523bis and RFC 9700, or the token endpoint with `WithAssertionAudience(AssertionAudienceTokenEndpoint)`. The Okta, Entra ID and Google presets choose the token endpoint. |
-| Algorithms | yes | Chosen from the key type (ES256, ES384 or ES512, EdDSA, RS256 or PS256) and checked against `token_endpoint_auth_signing_alg_values_supported`. RSA keys under 2048 bits are refused. A new assertion is made for every attempt. |
+| Algorithms | yes | Chosen from the key type (ES256, ES384 or ES512, EdDSA, RS256 or PS256, or ML-DSA with Go 1.27 or later) and checked against `token_endpoint_auth_signing_alg_values_supported`. RSA keys under 2048 bits are refused. A new assertion is made for every attempt. |
 | § 2.1 JWT bearer grant | no | |
 
 ## RFC 8707: Resource indicators

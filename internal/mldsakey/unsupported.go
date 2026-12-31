@@ -20,3 +20,9 @@ func Algorithms() []jose.SignatureAlgorithm { return nil }
 func Generate(alg jose.SignatureAlgorithm) (crypto.Signer, error) {
 	return nil, fmt.Errorf("%s needs Go 1.27 or later", alg)
 }
+
+// AlgorithmOf returns the algorithm an ML-DSA private key signs with, and
+// false for any other key.
+func AlgorithmOf(crypto.Signer) (jose.SignatureAlgorithm, bool) {
+	return "", false
+}

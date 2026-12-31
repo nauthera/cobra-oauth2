@@ -84,7 +84,8 @@ func (s *Server) subject() string {
 }
 
 // authenticateClient implements client_secret_basic (with the RFC 6749
-// § 2.3.1 form-decoding of both parts), client_secret_post and none. It
+// § 2.3.1 form-decoding of both parts), client_secret_post, private_key_jwt
+// (RFC 7523) and none. It
 // writes the error response itself and returns nil on failure.
 func (s *Server) authenticateClient(w http.ResponseWriter, r *http.Request) *Client {
 	form := r.PostForm
@@ -109,14 +110,21 @@ func (s *Server) authenticateClient(w http.ResponseWriter, r *http.Request) *Cli
 	} else {
 		id, secret = form.Get("client_id"), form.Get("client_secret")
 	}
-	if form.Get("client_assertion") != "" {
-		s.oauthError(w, http.StatusUnauthorized, "invalid_client", "client assertions are not supported by this test server")
-		return nil
-	}
 	c := s.clientByID(id)
 	if c == nil {
 		s.oauthError(w, http.StatusUnauthorized, "invalid_client", "unknown client")
 		return nil
+	}
+	if c.AssertionKey != nil || form.Get("client_assertion") != "" {
+		if secret != "" || viaBasic {
+			s.oauthError(w, http.StatusBadRequest, "invalid_request", "client credentials sent with more than one method")
+			return nil
+		}
+		if err := s.checkAssertion(c, form); err != nil {
+			s.oauthError(w, http.StatusUnauthorized, "invalid_client", err.Error())
+			return nil
+		}
+		return c
 	}
 	if s.cfg.Quirks.DeviceAuthWithoutSecret && secret == "" && !viaBasic && s.routeOf(r.URL.Path) == EndpointDeviceAuthorization {
 		return c
@@ -130,6 +138,68 @@ func (s *Server) authenticateClient(w http.ResponseWriter, r *http.Request) *Cli
 		return nil
 	}
 	return c
+}
+
+// checkAssertion verifies a private_key_jwt client assertion (RFC 7523 § 3)
+// against the client's registered key and the algorithms the metadata lists.
+func (s *Server) checkAssertion(c *Client, form url.Values) error {
+	if c.AssertionKey == nil {
+		return errors.New("the client has no assertion key")
+	}
+	if form.Get("client_assertion_type") != "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" {
+		return errors.New("wrong client_assertion_type")
+	}
+	s.mu.Lock()
+	algs := s.advertisedAlgs("token_endpoint_auth_signing_alg_values_supported")
+	tokenEndpoint, _ := s.metadata["token_endpoint"].(string)
+	s.mu.Unlock()
+	jws, err := jose.ParseSignedCompact(form.Get("client_assertion"), algs)
+	if err != nil {
+		return errors.New("malformed assertion or algorithm not allowed")
+	}
+	payload, err := jws.Verify(c.AssertionKey)
+	if err != nil {
+		return errors.New("the assertion's signature does not verify")
+	}
+	var claims struct {
+		Iss string `json:"iss"`
+		Sub string `json:"sub"`
+		Aud string `json:"aud"`
+		JTI string `json:"jti"`
+		Exp int64  `json:"exp"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return errors.New("the assertion's claims are not JSON")
+	}
+	switch {
+	case claims.Iss != c.ID || claims.Sub != c.ID:
+		return errors.New("iss and sub must be the client_id")
+	case claims.Aud != s.issuer && claims.Aud != tokenEndpoint:
+		return errors.New("aud is neither the issuer nor the token endpoint")
+	case !s.now().Before(time.Unix(claims.Exp, 0)):
+		return errors.New("the assertion has expired")
+	case claims.JTI == "":
+		return errors.New("the assertion has no jti")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.jtis["assertion:"+claims.JTI] {
+		return errors.New("the assertion was replayed")
+	}
+	s.jtis["assertion:"+claims.JTI] = true
+	return nil
+}
+
+// advertisedAlgs returns the asymmetric algorithms the metadata member
+// lists, all of them when it is absent. The caller holds mu.
+func (s *Server) advertisedAlgs(member string) []jose.SignatureAlgorithm {
+	adv, ok := s.metadata[member].([]any)
+	if !ok || len(adv) == 0 {
+		return asymmetricAlgs
+	}
+	return slices.DeleteFunc(slices.Clone(asymmetricAlgs), func(a jose.SignatureAlgorithm) bool {
+		return !slices.Contains(adv, any(string(a)))
+	})
 }
 
 // dpopClaims are the claims of a DPoP proof.
@@ -147,7 +217,9 @@ type dpopError struct{ code, desc string }
 
 func (e *dpopError) Error() string { return e.code + ": " + e.desc }
 
-var dpopAlgs = append([]jose.SignatureAlgorithm{
+// asymmetricAlgs are the algorithms accepted for DPoP proofs and client
+// assertions.
+var asymmetricAlgs = append([]jose.SignatureAlgorithm{
 	jose.ES256, jose.ES384, jose.ES512, jose.PS256, jose.PS384, jose.PS512,
 	jose.RS256, jose.RS384, jose.RS512, jose.EdDSA,
 }, mldsakey.Algorithms()...)
@@ -164,13 +236,8 @@ func (s *Server) checkDPoP(r *http.Request, accessToken string) (string, error) 
 	if len(values) > 1 {
 		return "", &dpopError{"invalid_dpop_proof", "more than one DPoP header"}
 	}
-	algs := dpopAlgs
 	s.mu.Lock()
-	if adv, ok := s.metadata["dpop_signing_alg_values_supported"].([]any); ok && len(adv) > 0 {
-		algs = slices.DeleteFunc(slices.Clone(dpopAlgs), func(a jose.SignatureAlgorithm) bool {
-			return !slices.Contains(adv, any(string(a)))
-		})
-	}
+	algs := s.advertisedAlgs("dpop_signing_alg_values_supported")
 	s.mu.Unlock()
 	jws, err := jose.ParseSignedCompact(values[0], algs)
 	if err != nil || len(jws.Signatures) != 1 {

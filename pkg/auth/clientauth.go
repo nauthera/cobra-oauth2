@@ -17,6 +17,8 @@ import (
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
+
+	"github.com/nauthera/cobra-oauth2/internal/mldsakey"
 )
 
 // ClientAuthMethod is a token_endpoint_auth_method value (RFC 8414 § 2,
@@ -256,8 +258,8 @@ func (c *Client) jwtAuthenticator(ctx context.Context, method ClientAuthMethod) 
 }
 
 // assertionAlg returns the JWS algorithm for a private key: ES256/384/512
-// by curve, EdDSA for Ed25519, and RS256 for RSA unless the server lists
-// only PS256.
+// by curve, EdDSA for Ed25519, the parameter set's algorithm for ML-DSA
+// (RFC 9964), and RS256 for RSA unless the server lists only PS256.
 func assertionAlg(key crypto.Signer, advertised []string) (jose.SignatureAlgorithm, error) {
 	switch k := key.(type) {
 	case *ecdsa.PrivateKey:
@@ -284,7 +286,10 @@ func assertionAlg(key crypto.Signer, advertised []string) (jose.SignatureAlgorit
 	case nil:
 		return "", errors.New("private_key_jwt: no signing key")
 	default:
-		return "", fmt.Errorf("private_key_jwt: unsupported key type %T (use an ECDSA, Ed25519 or RSA private key, "+
+		if alg, ok := mldsakey.AlgorithmOf(key); ok {
+			return alg, nil
+		}
+		return "", fmt.Errorf("private_key_jwt: unsupported key type %T (use an ECDSA, Ed25519, ML-DSA or RSA private key, "+
 			"or WithClientAuthenticator for keys held elsewhere)", key)
 	}
 }

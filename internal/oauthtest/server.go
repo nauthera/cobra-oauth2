@@ -112,12 +112,18 @@ type Client struct {
 	// Secret is the client secret. Empty means a public client
 	// (token_endpoint_auth_method none).
 	Secret string
+	// AssertionKey is the public key of a client that authenticates with
+	// private_key_jwt (RFC 7523) and nothing else.
+	AssertionKey crypto.PublicKey
 	// RedirectURIs are the registered redirect URIs. A loopback http URI
 	// matches a request that differs only by port (RFC 8252 § 7.3).
 	RedirectURIs []string
 	// Grants limits the grant types the client may use; empty allows all.
 	Grants []string
 }
+
+// public reports whether the client has no credentials.
+func (c *Client) public() bool { return c.Secret == "" && c.AssertionKey == nil }
 
 // DPoPPolicy configures DPoP (RFC 9449) at the server.
 type DPoPPolicy struct {
@@ -365,7 +371,7 @@ func (s *Server) defaultMetadata() map[string]any {
 		"response_types_supported":              []any{"code"},
 		"code_challenge_methods_supported":      []any{"S256"},
 		"id_token_signing_alg_values_supported": []any{s.alg},
-		"token_endpoint_auth_methods_supported": []any{"client_secret_basic", "client_secret_post", "none"},
+		"token_endpoint_auth_methods_supported": []any{"client_secret_basic", "client_secret_post", "private_key_jwt", "none"},
 	}
 }
 

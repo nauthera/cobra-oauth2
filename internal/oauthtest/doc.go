@@ -19,6 +19,8 @@
 //   - DPoP (RFC 9449) proof verification at the token and userinfo
 //     endpoints, with server nonces, jti replay detection and key binding
 //     of codes, device sessions and refresh tokens;
+//   - client authentication with a secret or with private_key_jwt
+//     (RFC 7523), checking the assertion's claims and refusing a replay;
 //   - revocation (RFC 7009), introspection (RFC 7662), JWKS and ID tokens
 //     signed with ES256, RS256 or ML-DSA.
 //
