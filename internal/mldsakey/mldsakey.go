@@ -38,3 +38,22 @@ func Generate(alg jose.SignatureAlgorithm) (crypto.Signer, error) {
 	}
 	return key, nil
 }
+
+// AlgorithmOf returns the algorithm an ML-DSA private key signs with, and
+// false for any other key.
+func AlgorithmOf(key crypto.Signer) (jose.SignatureAlgorithm, bool) {
+	k, ok := key.(*mldsa.PrivateKey)
+	if !ok || k == nil {
+		return "", false
+	}
+	switch k.PublicKey().Parameters() {
+	case mldsa.MLDSA44():
+		return jose.MLDSA44, true
+	case mldsa.MLDSA65():
+		return jose.MLDSA65, true
+	case mldsa.MLDSA87():
+		return jose.MLDSA87, true
+	default:
+		return "", false
+	}
+}

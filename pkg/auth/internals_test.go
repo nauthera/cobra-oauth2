@@ -23,6 +23,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nauthera/cobra-oauth2/internal/mldsakey"
 	"github.com/nauthera/cobra-oauth2/pkg/storage"
 )
 
@@ -258,6 +259,15 @@ func TestAssertionAlgKeyTypes(t *testing.T) {
 		}
 		if err != nil || string(alg) != tc.want {
 			t.Errorf("%s: %s %v, want %s", name, alg, err, tc.want)
+		}
+	}
+	for _, alg := range mldsakey.Algorithms() {
+		key, err := mldsakey.Generate(alg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := assertionAlg(key, nil); err != nil || got != alg {
+			t.Errorf("%s key: %s %v", alg, got, err)
 		}
 	}
 	if _, err := assertionAlg(nil, nil); err == nil {

@@ -382,7 +382,7 @@ func (s *Server) serveToken(w http.ResponseWriter, r *http.Request) {
 	case "urn:ietf:params:oauth:grant-type:device_code":
 		s.grantDevice(w, r, c, jkt)
 	case "client_credentials":
-		if c.Secret == "" {
+		if c.public() {
 			s.oauthError(w, http.StatusBadRequest, "unauthorized_client", "a public client cannot use client credentials")
 			return
 		}
@@ -692,7 +692,7 @@ func (s *Server) serveIntrospect(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
-	if c.Secret == "" {
+	if c.public() {
 		s.oauthError(w, http.StatusUnauthorized, "invalid_client", "introspection needs a confidential client")
 		return
 	}
