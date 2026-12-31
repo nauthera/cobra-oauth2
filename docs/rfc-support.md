@@ -28,6 +28,7 @@ Status values:
 | [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207) Issuer identification | yes |
 | [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html) | yes (ID token validation; no UserInfo helper) |
 | [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449) DPoP | opt-in |
+| [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) ML-DSA for JOSE | partial (ID tokens, with Go 1.27 or later) |
 | [RFC 9126](https://www.rfc-editor.org/rfc/rfc9126) Pushed authorization requests | yes (automatic when required, opt-in otherwise) |
 | [RFC 7523](https://www.rfc-editor.org/rfc/rfc7523) JWT client authentication | opt-in |
 | [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) Resource indicators | opt-in |
@@ -123,7 +124,7 @@ Status values:
 | Section | Status | Notes |
 | --- | --- | --- |
 | § 3.1.2.1 `nonce`, § 3.1.3.3 `id_token` | yes | 256 random bits on every browser login that requests `openid`. Such a login fails with `ErrInvalidIDToken` when the token response has no ID token, so the nonce check cannot be skipped, unless ID token validation is off. Logins without `openid`, the device flow and refreshes accept a response without an ID token. |
-| § 3.1.3.7 ID token validation | yes | JWS only, with exactly one signature. Allowed algorithms are RS, PS and ES at 256, 384 and 512, plus EdDSA, intersected with `id_token_signing_alg_values_supported`. `none` and HS* are never accepted. An RSA key under 2048 bits is never used. The key comes from the JWKS by `kid` and `alg`, refetched at most every 5 minutes for an unknown `kid`. The issuer must match exactly. `aud` must contain the client ID, and with several audiences `azp` must be present and equal the client ID. `exp` and `iat` are required. `exp`, `iat` and `nbf` are checked with a leeway (`WithClockSkew`, 60 s by default). The nonce is compared in constant time. |
+| § 3.1.3.7 ID token validation | yes | JWS only, with exactly one signature. Allowed algorithms are RS, PS and ES at 256, 384 and 512, EdDSA, and ML-DSA (RFC 9964) when built with Go 1.27 or later, intersected with `id_token_signing_alg_values_supported`. `none` and HS* are never accepted. An RSA key under 2048 bits is never used. The key comes from the JWKS by `kid` and `alg`, refetched at most every 5 minutes for an unknown `kid`. The issuer must match exactly. `aud` must contain the client ID, and with several audiences `azp` must be present and equal the client ID. `exp` and `iat` are required. `exp`, `iat` and `nbf` are checked with a leeway (`WithClockSkew`, 60 s by default). The nonce is compared in constant time. |
 | § 3.1.2.1 `max_age`, § 3.1.3.7 `auth_time` | yes | `max_age` is sent through `WithAuthParam` (a whole number of seconds up to 4294967295, else `NewClient` fails with `ErrInvalidConfig`). A login that sent it, browser or device, fails with `ErrInvalidIDToken` when the ID token has no `auth_time`, or when `auth_time` is older than `max_age` plus the clock skew (`WithClockSkew`) or more than the skew in the future. A login that returns no ID token fails the same way when the granted scope includes `openid`, and is accepted otherwise. Neither check runs when ID token validation is off. |
 | § 3.1.3.7 `at_hash`, `c_hash`, `acr` | no | Not checked. |
 | § 12.2 Refresh response ID token | yes | Validated, and must name the same `iss` and `sub` as the original. The provider is expected to keep the original `auth_time`; the client does not apply `max_age` to a refresh or compare its `auth_time`. |
@@ -171,6 +172,18 @@ sequenceDiagram
     CLI->>API: replay with a new proof using nonce n2
     API-->>CLI: 200
 ```
+
+## RFC 9964: ML-DSA for JOSE
+
+ML-DSA (FIPS 204) is the post-quantum signature algorithm. The library takes
+it from the Go standard library, which has it from Go 1.27 on. A program built
+with an older Go behaves as if ML-DSA did not exist.
+
+| Use | Status | Notes |
+| --- | --- | --- |
+| ID tokens | yes | ML-DSA-44, ML-DSA-65 and ML-DSA-87, verified with an `AKP` key from the JWKS whose `alg` equals the token's. Built with an older Go, such a token is refused with `ErrInvalidIDToken`, and `AKP` keys in a JWKS are skipped, so tokens signed with other algorithms still validate. |
+| DPoP proofs | no | |
+| Client assertions | no | Use `WithClientAuthenticator`. |
 
 ## RFC 9126: Pushed authorization requests
 

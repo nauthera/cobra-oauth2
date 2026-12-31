@@ -19,8 +19,8 @@
 //   - DPoP (RFC 9449) proof verification at the token and userinfo
 //     endpoints, with server nonces, jti replay detection and key binding
 //     of codes, device sessions and refresh tokens;
-//   - revocation (RFC 7009), introspection (RFC 7662), JWKS and ES256 ID
-//     tokens.
+//   - revocation (RFC 7009), introspection (RFC 7662), JWKS and ID tokens
+//     signed with ES256, RS256 or ML-DSA.
 //
 // [Quirks] reproduce the deviations real providers show: errors with HTTP
 // 200 or 403, form-encoded bodies, numbers as strings, verification_url,

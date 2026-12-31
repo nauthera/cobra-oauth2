@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nauthera/cobra-oauth2/internal/mldsakey"
 	"github.com/nauthera/cobra-oauth2/internal/oauthtest"
 	"github.com/nauthera/cobra-oauth2/pkg/auth"
 	"github.com/nauthera/cobra-oauth2/pkg/storage"
@@ -209,6 +210,18 @@ func TestIDTokenValidationOptions(t *testing.T) {
 				wantErr(t, err, auth.ErrInvalidIDToken)
 			}
 		})
+	}
+}
+
+func TestLoginWithMLDSAIDToken(t *testing.T) {
+	t.Parallel()
+	if len(mldsakey.Algorithms()) == 0 {
+		t.Skip("ML-DSA needs Go 1.27 or later")
+	}
+	e := plainEnv(t, func(c *oauthtest.Config) { c.SigningAlg = "ML-DSA-65" },
+		auth.WithScopes("openid"), auth.WithFlow(auth.FlowDevice))
+	if tok := mustLogin(t, e.client); tok.IDToken == "" {
+		t.Fatal("the login returned no ID token")
 	}
 }
 

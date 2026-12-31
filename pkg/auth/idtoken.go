@@ -16,6 +16,7 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 
+	"github.com/nauthera/cobra-oauth2/internal/mldsakey"
 	"github.com/nauthera/cobra-oauth2/pkg/storage"
 )
 
@@ -23,13 +24,14 @@ import (
 const jwksRefetchInterval = 5 * time.Minute
 
 // idTokenAlgs is the library's allowlist of ID token signature algorithms:
-// asymmetric only. none and the HMAC algorithms are never accepted.
-var idTokenAlgs = []jose.SignatureAlgorithm{
+// asymmetric only, with ML-DSA (RFC 9964) where the build supports it. none
+// and the HMAC algorithms are never accepted.
+var idTokenAlgs = append([]jose.SignatureAlgorithm{
 	jose.RS256, jose.RS384, jose.RS512,
 	jose.PS256, jose.PS384, jose.PS512,
 	jose.ES256, jose.ES384, jose.ES512,
 	jose.EdDSA,
-}
+}, mldsakey.Algorithms()...)
 
 // IDTokenClaims are the validated claims of an OpenID Connect ID token.
 type IDTokenClaims struct {
@@ -145,7 +147,8 @@ func unverifiedClaims(raw string) (*IDTokenClaims, error) {
 // JWS (not JWE) signed with an allowed asymmetric algorithm by a key from
 // the provider's JWKS, issued by the configured issuer for this client,
 // unexpired, and carrying nonce when one was sent (pass "" for the device
-// flow and refreshes, which have none).
+// flow and refreshes, which have none). ML-DSA signatures (RFC 9964) are
+// accepted when the program is built with Go 1.27 or later.
 func (c *Client) VerifyIDToken(ctx context.Context, raw, nonce string) (*IDTokenClaims, error) {
 	md, err := c.Metadata(ctx)
 	if err != nil {
@@ -161,7 +164,8 @@ func (c *Client) VerifyIDToken(ctx context.Context, raw, nonce string) (*IDToken
 			return !slices.Contains(md.IDTokenSigningAlgValuesSupported, string(a))
 		})
 		if len(algs) == 0 {
-			return nil, fmt.Errorf("%w: the provider signs ID tokens only with algorithms this library refuses", ErrInvalidIDToken)
+			return nil, fmt.Errorf("%w: the provider signs ID tokens only with algorithms this build does not accept (it lists %s)",
+				ErrInvalidIDToken, sanitize(strings.Join(md.IDTokenSigningAlgValuesSupported, " "), maxDescriptionLen))
 		}
 	}
 	jws, err := jose.ParseSignedCompact(raw, algs)
