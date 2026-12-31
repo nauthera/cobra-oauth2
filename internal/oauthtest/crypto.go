@@ -14,6 +14,8 @@ import (
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
+
+	"github.com/nauthera/cobra-oauth2/internal/mldsakey"
 )
 
 const signingKeyID = "oauthtest-1"
@@ -145,10 +147,10 @@ type dpopError struct{ code, desc string }
 
 func (e *dpopError) Error() string { return e.code + ": " + e.desc }
 
-var dpopAlgs = []jose.SignatureAlgorithm{
+var dpopAlgs = append([]jose.SignatureAlgorithm{
 	jose.ES256, jose.ES384, jose.ES512, jose.PS256, jose.PS384, jose.PS512,
 	jose.RS256, jose.RS384, jose.RS512, jose.EdDSA,
-}
+}, mldsakey.Algorithms()...)
 
 // checkDPoP verifies the request's DPoP proof (RFC 9449 § 4.3) and returns
 // the JWK thumbprint of its key. It returns errNoProof without a proof, and

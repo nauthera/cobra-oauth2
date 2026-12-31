@@ -28,7 +28,7 @@ Status values:
 | [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207) Issuer identification | yes |
 | [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html) | yes (ID token validation; no UserInfo helper) |
 | [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449) DPoP | opt-in |
-| [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) ML-DSA for JOSE | partial (ID tokens, with Go 1.27 or later) |
+| [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) ML-DSA for JOSE | partial (ID tokens and DPoP proofs, with Go 1.27 or later) |
 | [RFC 9126](https://www.rfc-editor.org/rfc/rfc9126) Pushed authorization requests | yes (automatic when required, opt-in otherwise) |
 | [RFC 7523](https://www.rfc-editor.org/rfc/rfc7523) JWT client authentication | opt-in |
 | [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) Resource indicators | opt-in |
@@ -141,7 +141,7 @@ advertises `dpop_signing_alg_values_supported`).
 | --- | --- | --- |
 | § 4 Proof | yes | `typ: dpop+jwt` and the public `jwk`. Claims are `jti` (random), `htm`, `htu` (no query or fragment), `iat`, `nonce` when known, and `ath` on resource requests. A new proof is made for every request and every retry. |
 | § 5 Token request | yes | At the token endpoint for every grant. The response's `token_type` is checked: with `WithDPoP` a Bearer token fails the login (`ErrDPoPNotBound`), and with `WithDPoPAuto` it is accepted with a log warning. A Bearer token on refresh only warns, so the rotated refresh token is not lost. |
-| § 5.8, § 5.9 Algorithms | yes | Picked from what the server advertises, preferring ES256, then EdDSA, PS256, RS256, ES384 and ES512. ES256 is used when none are listed. |
+| § 5.8, § 5.9 Algorithms | yes | Picked from what the server advertises, in this order: ES384, ES512, ES256, EdDSA, PS256, RS256, then ML-DSA-44, ML-DSA-65 and ML-DSA-87 (Go 1.27 or later). NIST deprecates P-256 and Ed25519, so P-384 and P-521 come first. ES256 is used when none are listed. A stored key keeps its algorithm until the next login. |
 | § 7 Resource access | yes | `Client.Transport` sends `Authorization: DPoP <token>` with a proof. |
 | § 8, § 9 Nonces | yes | Cached per origin from every response, errors included. One retry on `use_dpop_nonce`, at the token endpoint (400) and at resource servers (401 `WWW-Authenticate: DPoP`). |
 | § 10 Authorization code binding | yes | `dpop_jkt` at `/authorize` (or in the PAR body) and at `/device_authorization`. |
@@ -182,7 +182,7 @@ with an older Go behaves as if ML-DSA did not exist.
 | Use | Status | Notes |
 | --- | --- | --- |
 | ID tokens | yes | ML-DSA-44, ML-DSA-65 and ML-DSA-87, verified with an `AKP` key from the JWKS whose `alg` equals the token's. Built with an older Go, such a token is refused with `ErrInvalidIDToken`, and `AKP` keys in a JWKS are skipped, so tokens signed with other algorithms still validate. |
-| DPoP proofs | no | |
+| DPoP proofs | yes | Only when the server advertises no other algorithm the library supports. The public key and the signature travel in one header: about 6 KB with ML-DSA-44, 8 KB with ML-DSA-65 and 11 KB with ML-DSA-87, where common proxies refuse a header over 8 KB. A stored ML-DSA key read by a program built with an older Go means a new login (`ErrLoginRequired`). |
 | Client assertions | no | Use `WithClientAuthenticator`. |
 
 ## RFC 9126: Pushed authorization requests

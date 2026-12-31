@@ -321,9 +321,10 @@ func WithAssertionAudience(a AssertionAudience) Option {
 }
 
 // WithDPoP binds every token to a key the client holds, with DPoP
-// (RFC 9449). A new P-256 key (ES256) is generated for each login and
-// stored with the tokens, so a DPoP-bound refresh token keeps working
-// across runs. Token requests and, through [Client.Transport], resource
+// (RFC 9449). A new key is generated for each login and stored with the
+// tokens, so a DPoP-bound refresh token keeps working across runs. Its
+// algorithm is picked from those the server advertises, ES384 first, and is
+// ES256 when the server advertises none. Token requests and, through [Client.Transport], resource
 // requests carry a fresh proof each; server nonces (use_dpop_nonce) are
 // handled with one retry. A login that comes back with a Bearer token
 // fails with [ErrDPoPNotBound]. To use DPoP only where the server

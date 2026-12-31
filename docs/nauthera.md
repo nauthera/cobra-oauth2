@@ -143,8 +143,8 @@ go run ./examples/nauthera get https://api.example.com/v1/me
 | Token exchange is not offered. `/token` answers it with `503 temporarily_unavailable`. | `Client.ExchangeToken` returns `auth.ErrUnsupportedFlow`. |
 | Device codes last 15 minutes with a 5 s interval. `slow_down` permanently adds 5 s on the server side. | Polls at the server's interval, adds 5 s on every `slow_down`, backs off on network errors, and stops at expiry, on `access_denied` and on `expired_token`. |
 
-nauthera does not accept EdDSA DPoP proofs. The library prefers ES256
-whenever a server advertises it, so this never comes up with the defaults.
+nauthera does not accept EdDSA DPoP proofs. The library picks
+only from the algorithms a server advertises, so this never comes up.
 
 ### The device flow, step by step
 
