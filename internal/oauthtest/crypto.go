@@ -140,6 +140,10 @@ func (s *Server) authenticateClient(w http.ResponseWriter, r *http.Request) *Cli
 	return c
 }
 
+// maxAssertionLifetime is how far ahead a client assertion's exp may be. A
+// server may refuse one that is unreasonably far away (RFC 7523 § 3).
+const maxAssertionLifetime = 5 * time.Minute
+
 // checkAssertion verifies a private_key_jwt client assertion (RFC 7523 § 3)
 // against the client's registered key and the algorithms the metadata lists.
 func (s *Server) checkAssertion(c *Client, form url.Values) error {
@@ -178,6 +182,8 @@ func (s *Server) checkAssertion(c *Client, form url.Values) error {
 		return errors.New("aud is neither the issuer nor the token endpoint")
 	case !s.now().Before(time.Unix(claims.Exp, 0)):
 		return errors.New("the assertion has expired")
+	case time.Unix(claims.Exp, 0).After(s.now().Add(maxAssertionLifetime)):
+		return errors.New("exp is unreasonably far in the future")
 	case claims.JTI == "":
 		return errors.New("the assertion has no jti")
 	}
