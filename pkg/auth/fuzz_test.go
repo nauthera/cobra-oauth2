@@ -421,6 +421,7 @@ func FuzzJWKS(f *testing.F) {
 	f.Add([]byte(`{"keys":[{"kty":"OKP","crv":"X25519","x":"hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo","use":"enc"},` +
 		`{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0","kid":"k"}]}`))
 	f.Add([]byte(`{"keys":[{"kty":"foo"}]}`))
+	f.Add([]byte(`{"keys":[{"kty":"AKP","alg":"ML-DSA-65","kid":"pq","pub":"AAAA"},{"kty":"AKP","alg":"ES256"},{"kty":"AKP"}]}`))
 	f.Add([]byte(`{"keys":[{"kty":"RSA","n":"","e":""}]}`))
 	f.Add([]byte(`{"keys":[{"kty":"EC","kid":"\u001b[31m\u202e","crv":"P-1","x":"","y":""}]}`))
 	f.Add([]byte(`{"keys":[]}`))

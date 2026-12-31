@@ -9,12 +9,15 @@ import (
 	"encoding/base64"
 	"errors"
 	"math"
+	"net/http"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
+
+	"github.com/nauthera/cobra-oauth2/internal/mldsakey"
 )
 
 func TestVerifyIDToken(t *testing.T) {
@@ -244,5 +247,120 @@ func TestVerifyIDTokenRSAKeySize(t *testing.T) {
 				t.Fatalf("err = %v, want the key size and not the key", err)
 			}
 		})
+	}
+}
+
+// RFC 9964: the AKP key's alg names the parameter set, and a token must be
+// signed with exactly that one.
+func TestVerifyIDTokenMLDSA(t *testing.T) {
+	t.Parallel()
+	algs := mldsakey.Algorithms()
+	if len(algs) == 0 {
+		t.Skip("ML-DSA needs Go 1.27 or later")
+	}
+	for i, alg := range algs {
+		t.Run(string(alg), func(t *testing.T) {
+			t.Parallel()
+			key, err := mldsakey.Generate(alg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sameAlg, err := mldsakey.Generate(alg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			otherAlg := algs[(i+1)%len(algs)]
+			otherKey, err := mldsakey.Generate(otherAlg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			as := newFakeAS(t)
+			as.setMetadata("id_token_signing_alg_values_supported", []string{"ML-DSA-44", "ML-DSA-65", "ML-DSA-87"})
+			as.setJWKS(jose.JSONWebKey{Key: key.Public(), KeyID: "pq", Algorithm: string(alg), Use: "sig"})
+			env := newTestEnv(t, as)
+			claims := as.validClaims(env.clock.Now())
+			valid := signJWT(t, alg, jose.JSONWebKey{Key: key, KeyID: "pq"}, claims)
+			dot := strings.LastIndexByte(valid, '.')
+			head, sig := valid[:dot], valid[dot+1:]
+			flipped := "A"
+			if sig[0] == 'A' {
+				flipped = "B"
+			}
+			for _, tc := range []struct {
+				name, raw string
+				ok        bool
+			}{
+				{"valid", valid, true},
+				{"tampered signature", head + "." + flipped + sig[1:], false},
+				{"another key", signJWT(t, alg, jose.JSONWebKey{Key: sameAlg, KeyID: "pq"}, claims), false},
+				{"another parameter set", signJWT(t, otherAlg, jose.JSONWebKey{Key: otherKey, KeyID: "pq"}, claims), false},
+			} {
+				got, err := env.client.VerifyIDToken(t.Context(), tc.raw, "")
+				if tc.ok {
+					if err != nil || got.Subject != "user-1" {
+						t.Errorf("%s: claims %+v, err = %v", tc.name, got, err)
+					}
+					continue
+				}
+				if !errors.Is(err, ErrInvalidIDToken) {
+					t.Errorf("%s: err = %v, want ErrInvalidIDToken", tc.name, err)
+				}
+			}
+		})
+	}
+}
+
+// A build without ML-DSA refuses such a token by its algorithm, before it
+// looks for a key.
+func TestVerifyIDTokenWithoutMLDSASupport(t *testing.T) {
+	t.Parallel()
+	if len(mldsakey.Algorithms()) > 0 {
+		t.Skip("this build supports ML-DSA")
+	}
+	enc := base64.RawURLEncoding.EncodeToString
+	raw := enc([]byte(`{"alg":"ML-DSA-65","kid":"pq"}`)) + "." + enc([]byte(`{"sub":"u"}`)) + "." + enc([]byte("signature"))
+	for _, advertised := range [][]string{{"ML-DSA-65"}, {"ML-DSA-65", "ES256"}} {
+		as := newFakeAS(t)
+		as.setMetadata("id_token_signing_alg_values_supported", advertised)
+		env := newTestEnv(t, as)
+		_, err := env.client.VerifyIDToken(t.Context(), raw, "")
+		if !errors.Is(err, ErrInvalidIDToken) || !strings.Contains(err.Error(), "ML-DSA-65") {
+			t.Errorf("advertised %v: err = %v, want ErrInvalidIDToken naming ML-DSA-65", advertised, err)
+		}
+		if n := len(as.requestsTo("/jwks")); n != 0 {
+			t.Errorf("advertised %v: %d JWKS requests, want none", advertised, n)
+		}
+	}
+}
+
+// RFC 7517 § 5: an AKP key the build cannot use does not spoil the set.
+func TestVerifyIDTokenIgnoresUnusableAKPKeys(t *testing.T) {
+	t.Parallel()
+	as := newFakeAS(t)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	as.handle("/mixed-jwks", func(w http.ResponseWriter, _ *http.Request) {
+		// The size of an ML-DSA-65 public key (FIPS 204 § 4, table 2).
+		pub := base64.RawURLEncoding.EncodeToString(make([]byte, 1952))
+		writeJSONResponse(w, http.StatusOK, map[string]any{"keys": []any{
+			map[string]any{"kty": "AKP", "alg": "ML-DSA-65", "kid": "pq", "use": "sig", "pub": pub},
+			map[string]any{"kty": "AKP", "kid": "no-alg", "pub": pub},
+			jose.JSONWebKey{Key: &as.key.PublicKey, KeyID: "k1", Algorithm: "ES256", Use: "sig"},
+			jose.JSONWebKey{Key: &rsaKey.PublicKey, KeyID: "r1", Algorithm: "RS256", Use: "sig"},
+		}})
+	})
+	as.setMetadata("jwks_uri", as.URL+"/mixed-jwks")
+	as.setMetadata("id_token_signing_alg_values_supported", []string{"ML-DSA-65", "ES256", "RS256"})
+	env := newTestEnv(t, as)
+	claims := as.validClaims(env.clock.Now())
+	for name, raw := range map[string]string{
+		"ES256": as.idToken(claims),
+		"RS256": signJWT(t, jose.RS256, jose.JSONWebKey{Key: rsaKey, KeyID: "r1"}, claims),
+	} {
+		if _, err := env.client.VerifyIDToken(t.Context(), raw, ""); err != nil {
+			t.Errorf("%s token: %v", name, err)
+		}
 	}
 }

@@ -166,6 +166,25 @@ shows the verification URL and code clearly, and asks the user to check that
 the code shown in the browser matches. Prefer the browser flow wherever a
 browser is available. `FlowAuto` does exactly that.
 
+### Quantum computers
+
+A large enough quantum computer breaks RSA and elliptic curves. The library
+is exposed in two places:
+
+- **Key exchange (TLS).** Traffic recorded today could be decrypted later,
+  tokens included. The default HTTP client keeps Go's key exchange defaults,
+  which prefer a hybrid of ML-KEM and an elliptic curve whenever the server
+  supports one. A client passed to `WithHTTPClient` decides for itself:
+  leave `CurvePreferences` unset to keep those defaults.
+- **Signatures.** Forging one needs the quantum computer while the signature
+  is still accepted, so nothing recorded today is at risk. ID tokens signed
+  with ML-DSA are accepted when the program is built with Go 1.27 or later.
+  Which algorithm signs them is the provider's choice.
+
+PKCE, `state` and `nonce` rest on SHA-256 and random values, which quantum
+computers do not break. Signature algorithms per use are listed in
+[rfc-support.md](rfc-support.md#rfc-9964-ml-dsa-for-jose).
+
 ## Known limits
 
 - **Refresh locking is per machine.** Parallel runs on one machine share a

@@ -17,6 +17,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	jose "github.com/go-jose/go-jose/v4"
+
+	"github.com/nauthera/cobra-oauth2/internal/mldsakey"
 )
 
 // Endpoint names a kind of endpoint the server implements. Requests are
@@ -218,7 +222,8 @@ type Config struct {
 	// Empty is {{base}}/device.
 	VerificationURI string
 	// SigningAlg is the ID token signature algorithm: "ES256" (the
-	// default, as nauthera) or "RS256" (Google, Entra, Auth0).
+	// default, as nauthera), "RS256" (Google, Entra, Auth0) or an ML-DSA
+	// algorithm of RFC 9964 (Go 1.27 and later).
 	SigningAlg string
 	// Subject is the sub of ID tokens and userinfo. Empty is "user-1".
 	Subject string
@@ -300,6 +305,8 @@ func New(t testing.TB, cfg Config) *Server {
 		key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	case "RS256":
 		key, err = rsa.GenerateKey(rand.Reader, 2048)
+	case "ML-DSA-44", "ML-DSA-65", "ML-DSA-87":
+		key, err = mldsakey.Generate(jose.SignatureAlgorithm(alg))
 	default:
 		t.Fatalf("oauthtest: unsupported signing algorithm %q", alg)
 	}
@@ -357,7 +364,7 @@ func (s *Server) defaultMetadata() map[string]any {
 		"pushed_authorization_request_endpoint": "{{base}}/par",
 		"response_types_supported":              []any{"code"},
 		"code_challenge_methods_supported":      []any{"S256"},
-		"id_token_signing_alg_values_supported": []any{"ES256"},
+		"id_token_signing_alg_values_supported": []any{s.alg},
 		"token_endpoint_auth_methods_supported": []any{"client_secret_basic", "client_secret_post", "none"},
 	}
 }
