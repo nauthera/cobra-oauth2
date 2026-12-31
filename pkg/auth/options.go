@@ -336,7 +336,9 @@ func WithDPoP() Option {
 // WithDPoPAuto uses DPoP (see [WithDPoP]) when the server's metadata
 // advertises dpop_signing_alg_values_supported, and Bearer tokens
 // otherwise. A server that ignores the proof and issues a Bearer token is
-// accepted, with a warning in the log.
+// accepted, with a warning in the log. When the server advertises only
+// ML-DSA, each proof is a header of 6 to 11 KB, which a proxy in front of the
+// server or the API must let through.
 func WithDPoPAuto() Option {
 	return func(c *config) { c.dpop = dpopAuto }
 }

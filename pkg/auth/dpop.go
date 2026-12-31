@@ -54,10 +54,12 @@ const (
 
 // dpopAlgPreference is the order in which a signing algorithm is picked
 // from those a server advertises (RFC 9449 § 5.1). P-384 and P-521 come
-// before P-256 and Ed25519, which NIST deprecates. ML-DSA (RFC 9964) comes
-// last, smallest first: a proof carries the public key and the signature in
-// one header, 6 to 11 KB with ML-DSA, and proxies commonly refuse a header
-// over 8 KB. A server that wants it advertises nothing else.
+// before P-256 and Ed25519: NIST deprecates curves under 384 bits first
+// (https://csrc.nist.gov/projects/crypto-transitions/timelines, which
+// supersedes the dates in IR 8547). ML-DSA (RFC 9964) comes last, smallest
+// first: a proof carries the public key and the signature in one header, 6 to
+// 11 KB with ML-DSA, and proxies commonly refuse a header over 8 KB. A server
+// that wants it advertises nothing else.
 var dpopAlgPreference = append([]jose.SignatureAlgorithm{
 	jose.ES384, jose.ES512, jose.ES256, jose.EdDSA, jose.PS256, jose.RS256,
 }, mldsakey.Algorithms()...)
