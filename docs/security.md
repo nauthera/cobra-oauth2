@@ -178,7 +178,7 @@ is exposed in two places:
   leave `CurvePreferences` unset to keep those defaults.
 - **Signatures.** Forging one needs the quantum computer while the signature
   is still accepted, so nothing recorded today is at risk. ID tokens signed
-  with ML-DSA are accepted when the program is built with Go 1.27 or later.
+  with ML-DSA are accepted.
   Which algorithm signs them is the provider's choice. DPoP keys last one
   login and use ML-DSA only when the server advertises nothing else, because
   of the size of the proofs. A client assertion uses the key you pass to

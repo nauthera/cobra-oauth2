@@ -1,8 +1,5 @@
-//go:build go1.27
-
 // Package mldsakey adapts crypto/mldsa (FIPS 204) to the JOSE algorithm names
-// of RFC 9964. The standard library has ML-DSA from Go 1.27 on; built with an
-// older Go, the package reports no algorithms and refuses to generate a key.
+// of RFC 9964.
 package mldsakey
 
 import (
@@ -13,8 +10,8 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 )
 
-// Algorithms lists the ML-DSA signature algorithms this build supports,
-// smallest keys and signatures first. It is empty before Go 1.27.
+// Algorithms lists the ML-DSA signature algorithms, smallest keys and
+// signatures first.
 func Algorithms() []jose.SignatureAlgorithm {
 	return []jose.SignatureAlgorithm{jose.MLDSA44, jose.MLDSA65, jose.MLDSA87}
 }

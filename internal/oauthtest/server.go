@@ -229,7 +229,7 @@ type Config struct {
 	VerificationURI string
 	// SigningAlg is the ID token signature algorithm: "ES256" (the
 	// default, as nauthera), "RS256" (Google, Entra, Auth0) or an ML-DSA
-	// algorithm of RFC 9964 (Go 1.27 and later).
+	// algorithm of RFC 9964.
 	SigningAlg string
 	// Subject is the sub of ID tokens and userinfo. Empty is "user-1".
 	Subject string
