@@ -21,6 +21,7 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 
+	"github.com/nauthera/cobra-oauth2/internal/mldsakey"
 	"github.com/nauthera/cobra-oauth2/pkg/storage"
 )
 
@@ -52,11 +53,16 @@ const (
 )
 
 // dpopAlgPreference is the order in which a signing algorithm is picked
-// from those a server advertises: ES256 first, as RFC 9449's examples and
-// every major implementation use it.
-var dpopAlgPreference = []jose.SignatureAlgorithm{
-	jose.ES256, jose.EdDSA, jose.PS256, jose.RS256, jose.ES384, jose.ES512,
-}
+// from those a server advertises (RFC 9449 § 5.1). P-384 and P-521 come
+// before P-256 and Ed25519: NIST deprecates curves under 384 bits first
+// (https://csrc.nist.gov/projects/crypto-transitions/timelines, which
+// supersedes the dates in IR 8547). ML-DSA (RFC 9964) comes last, smallest
+// first: a proof carries the public key and the signature in one header, 6 to
+// 11 KB with ML-DSA, and proxies commonly refuse a header over 8 KB. A server
+// that wants it advertises nothing else.
+var dpopAlgPreference = append([]jose.SignatureAlgorithm{
+	jose.ES384, jose.ES512, jose.ES256, jose.EdDSA, jose.PS256, jose.RS256,
+}, mldsakey.Algorithms()...)
 
 // dpopKey is a DPoP key pair with what proofs need from it.
 type dpopKey struct {
@@ -67,7 +73,8 @@ type dpopKey struct {
 }
 
 // chooseDPoPAlg picks the algorithm for a new key from the server's
-// dpop_signing_alg_values_supported. With none advertised it is ES256.
+// dpop_signing_alg_values_supported. With none advertised it is ES256, which
+// RFC 9449's examples and every major implementation use.
 func chooseDPoPAlg(advertised []string) (jose.SignatureAlgorithm, bool) {
 	if len(advertised) == 0 {
 		return jose.ES256, true
@@ -97,6 +104,8 @@ func generateDPoPKey(alg jose.SignatureAlgorithm) (*dpopKey, error) {
 		_, priv, err = ed25519.GenerateKey(rand.Reader)
 	case jose.PS256, jose.RS256:
 		priv, err = rsa.GenerateKey(rand.Reader, dpopRSABits)
+	case jose.MLDSA44, jose.MLDSA65, jose.MLDSA87:
+		priv, err = mldsakey.Generate(alg)
 	default:
 		return nil, fmt.Errorf("unsupported DPoP algorithm %s", alg)
 	}

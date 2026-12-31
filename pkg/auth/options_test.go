@@ -225,6 +225,67 @@ func TestLoginWithMLDSAIDToken(t *testing.T) {
 	}
 }
 
+func TestDPoPWithMLDSA(t *testing.T) {
+	t.Parallel()
+	algs := mldsakey.Algorithms()
+	if len(algs) == 0 {
+		t.Skip("ML-DSA needs Go 1.27 or later")
+	}
+	for _, alg := range algs {
+		t.Run(string(alg), func(t *testing.T) {
+			t.Parallel()
+			e := plainEnv(t, func(c *oauthtest.Config) {
+				c.DPoP = oauthtest.DPoPPolicy{Enabled: true, RequireNonce: true}
+			}, auth.WithFlow(auth.FlowDevice), auth.WithDPoP())
+			e.as.SetMetadata("dpop_signing_alg_values_supported", []string{string(alg)})
+			tok := mustLogin(t, e.client)
+			if tok.TokenType != auth.TokenTypeDPoP || !strings.Contains(tok.DPoPKey, string(alg)) {
+				t.Fatalf("token type %s, want a token bound to an %s key", tok.TokenType, alg)
+			}
+			assertNoSecret(t, "output", e.out.String()+e.errOut.String()+tok.String(), tok.DPoPKey)
+
+			// A second run signs with the stored key.
+			next := e.newClient(t, auth.WithFlow(auth.FlowDevice), auth.WithDPoP())
+			e.clock.Advance(time.Hour)
+			refreshed, err := next.Token(t.Context())
+			if err != nil {
+				t.Fatalf("refresh with the stored key: %v", err)
+			}
+			if refreshed.AccessToken == tok.AccessToken || refreshed.DPoPKey != tok.DPoPKey {
+				t.Fatal("the refresh returned the old access token or lost the key")
+			}
+			hc := &http.Client{Transport: next.Transport(e.as.Client().Transport)}
+			if resp := get(t, hc, e.as.Issuer()+"/userinfo"); resp.StatusCode != http.StatusOK {
+				t.Fatalf("userinfo: HTTP %d", resp.StatusCode)
+			}
+		})
+	}
+}
+
+// RFC 9449 § 5: a refresh token stays bound to its key, whatever algorithm a
+// new login would pick.
+func TestStoredDPoPKeyOutlivesAlgorithmPreference(t *testing.T) {
+	t.Parallel()
+	e := plainEnv(t, func(c *oauthtest.Config) { c.DPoP.Enabled = true },
+		auth.WithFlow(auth.FlowDevice), auth.WithDPoP())
+	e.as.SetMetadata("dpop_signing_alg_values_supported", []string{"ES256"})
+	tok := mustLogin(t, e.client)
+
+	e.as.SetMetadata("dpop_signing_alg_values_supported", []string{"ES256", "ES384"})
+	next := e.newClient(t, auth.WithFlow(auth.FlowDevice), auth.WithDPoP())
+	e.clock.Advance(time.Hour)
+	refreshed, err := next.Token(t.Context())
+	if err != nil {
+		t.Fatalf("refresh with the stored ES256 key: %v", err)
+	}
+	if refreshed.AccessToken == tok.AccessToken || refreshed.DPoPKey != tok.DPoPKey {
+		t.Fatal("the refresh returned the old access token or replaced the key")
+	}
+	if again := mustLogin(t, next); !strings.Contains(again.DPoPKey, "ES384") {
+		t.Fatal("a new login did not pick ES384")
+	}
+}
+
 // OIDC Core § 3.1.2.1 and § 3.1.3.7 rule 13: a login that sent max_age
 // needs an auth_time that is recent enough.
 func TestBrowserLoginChecksAuthTimeAgainstMaxAge(t *testing.T) {

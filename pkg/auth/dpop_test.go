@@ -17,6 +17,7 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 
+	"github.com/nauthera/cobra-oauth2/internal/mldsakey"
 	"github.com/nauthera/cobra-oauth2/pkg/storage"
 )
 
@@ -389,7 +390,7 @@ func TestDPoPRetriesOnlyOnce(t *testing.T) {
 
 func TestDPoPKeys(t *testing.T) {
 	t.Parallel()
-	for _, alg := range []jose.SignatureAlgorithm{jose.ES256, jose.EdDSA, jose.PS256, jose.ES384} {
+	for _, alg := range append([]jose.SignatureAlgorithm{jose.ES256, jose.EdDSA, jose.PS256, jose.ES384}, mldsakey.Algorithms()...) {
 		t.Run(string(alg), func(t *testing.T) {
 			t.Parallel()
 			k, err := generateDPoPKey(alg)
@@ -419,11 +420,39 @@ func TestDPoPKeys(t *testing.T) {
 	if _, err := parseDPoPKey(`{"kty":"EC","crv":"P-256","x":"AA","y":"AA"}`); err == nil {
 		t.Fatal("a public key was accepted as a stored DPoP key")
 	}
-	if _, ok := chooseDPoPAlg([]string{"HS256"}); ok {
-		t.Fatal("a MAC algorithm was chosen for DPoP")
+}
+
+func TestChooseDPoPAlg(t *testing.T) {
+	t.Parallel()
+	// What a server advertising only ML-DSA gets depends on the build.
+	var pq44, pq65 jose.SignatureAlgorithm
+	if len(mldsakey.Algorithms()) > 0 {
+		pq44, pq65 = jose.MLDSA44, jose.MLDSA65
 	}
-	if alg, _ := chooseDPoPAlg([]string{"RS256", "PS256", "ES256"}); alg != jose.ES256 {
-		t.Fatalf("chose %s, want ES256", alg)
+	for _, tc := range []struct {
+		name       string
+		advertised []string
+		want       jose.SignatureAlgorithm // empty: none is usable
+	}{
+		{"none advertised", nil, jose.ES256},
+		{"ES384 over ES256 and EdDSA", []string{"EdDSA", "ES256", "ES384"}, jose.ES384},
+		{"ES384 over ES512", []string{"ES512", "ES384"}, jose.ES384},
+		{"ES512 over ES256", []string{"ES256", "ES512"}, jose.ES512},
+		{"ES256 over RSA", []string{"RS256", "PS256", "ES256"}, jose.ES256},
+		{"PS256 over RS256", []string{"RS256", "PS256"}, jose.PS256},
+		{"ML-DSA after the smaller algorithms", []string{"ML-DSA-44", "ML-DSA-65", "RS256"}, jose.RS256},
+		{"ML-DSA alone, smallest first", []string{"ML-DSA-87", "ML-DSA-65", "ML-DSA-44"}, pq44},
+		{"ML-DSA-65 alone", []string{"ML-DSA-65"}, pq65},
+		{"MAC only", []string{"HS256"}, ""},
+		{"unknown only", []string{"XX999"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := chooseDPoPAlg(tc.advertised)
+			if got != tc.want || ok != (tc.want != "") {
+				t.Fatalf("chooseDPoPAlg(%v) = %q, %v; want %q", tc.advertised, got, ok, tc.want)
+			}
+		})
 	}
 }
 

@@ -302,11 +302,12 @@ func TestParseDPoPKeyRefuses(t *testing.T) {
 		return string(b)
 	}
 	for name, enc := range map[string]string{
-		"public only":    encode(jose.JSONWebKey{Key: &ec.PublicKey, Algorithm: "ES256"}),
-		"HMAC algorithm": encode(jose.JSONWebKey{Key: ec, Algorithm: "HS256"}),
-		"no algorithm":   encode(jose.JSONWebKey{Key: ec}),
-		"symmetric":      encode(jose.JSONWebKey{Key: []byte("0123456789abcdef0123456789abcdef"), Algorithm: "HS256"}),
-		"garbage":        "{",
+		"public only":                encode(jose.JSONWebKey{Key: &ec.PublicKey, Algorithm: "ES256"}),
+		"HMAC algorithm":             encode(jose.JSONWebKey{Key: ec, Algorithm: "HS256"}),
+		"no algorithm":               encode(jose.JSONWebKey{Key: ec}),
+		"symmetric":                  encode(jose.JSONWebKey{Key: []byte("0123456789abcdef0123456789abcdef"), Algorithm: "HS256"}),
+		"garbage":                    "{",
+		"AKP without its public key": `{"kty":"AKP","alg":"ML-DSA-65","priv":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`,
 	} {
 		if _, err := parseDPoPKey(enc); err == nil {
 			t.Errorf("%s: stored key accepted", name)

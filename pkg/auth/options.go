@@ -321,9 +321,10 @@ func WithAssertionAudience(a AssertionAudience) Option {
 }
 
 // WithDPoP binds every token to a key the client holds, with DPoP
-// (RFC 9449). A new P-256 key (ES256) is generated for each login and
-// stored with the tokens, so a DPoP-bound refresh token keeps working
-// across runs. Token requests and, through [Client.Transport], resource
+// (RFC 9449). A new key is generated for each login and stored with the
+// tokens, so a DPoP-bound refresh token keeps working across runs. Its
+// algorithm is picked from those the server advertises, ES384 first, and is
+// ES256 when the server advertises none. Token requests and, through [Client.Transport], resource
 // requests carry a fresh proof each; server nonces (use_dpop_nonce) are
 // handled with one retry. A login that comes back with a Bearer token
 // fails with [ErrDPoPNotBound]. To use DPoP only where the server
@@ -335,7 +336,9 @@ func WithDPoP() Option {
 // WithDPoPAuto uses DPoP (see [WithDPoP]) when the server's metadata
 // advertises dpop_signing_alg_values_supported, and Bearer tokens
 // otherwise. A server that ignores the proof and issues a Bearer token is
-// accepted, with a warning in the log.
+// accepted, with a warning in the log. When the server advertises only
+// ML-DSA, each proof is a header of 6 to 11 KB, which a proxy in front of the
+// server or the API must let through.
 func WithDPoPAuto() Option {
 	return func(c *config) { c.dpop = dpopAuto }
 }
