@@ -28,7 +28,7 @@ Status values:
 | [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207) Issuer identification | yes |
 | [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html) | yes (ID token validation; no UserInfo helper) |
 | [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449) DPoP | opt-in |
-| [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) ML-DSA for JOSE | yes (ID tokens, DPoP proofs and client assertions, with Go 1.27 or later) |
+| [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) ML-DSA for JOSE | yes (ID tokens, DPoP proofs and client assertions) |
 | [RFC 9126](https://www.rfc-editor.org/rfc/rfc9126) Pushed authorization requests | yes (automatic when required, opt-in otherwise) |
 | [RFC 7523](https://www.rfc-editor.org/rfc/rfc7523) JWT client authentication | opt-in |
 | [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) Resource indicators | opt-in |
@@ -124,7 +124,7 @@ Status values:
 | Section | Status | Notes |
 | --- | --- | --- |
 | § 3.1.2.1 `nonce`, § 3.1.3.3 `id_token` | yes | 256 random bits on every browser login that requests `openid`. Such a login fails with `ErrInvalidIDToken` when the token response has no ID token, so the nonce check cannot be skipped, unless ID token validation is off. Logins without `openid`, the device flow and refreshes accept a response without an ID token. |
-| § 3.1.3.7 ID token validation | yes | JWS only, with exactly one signature. Allowed algorithms are RS, PS and ES at 256, 384 and 512, EdDSA, and ML-DSA (RFC 9964) when built with Go 1.27 or later, intersected with `id_token_signing_alg_values_supported`. `none` and HS* are never accepted. An RSA key under 2048 bits is never used. The key comes from the JWKS by `kid` and `alg`, refetched at most every 5 minutes for an unknown `kid`. The issuer must match exactly. `aud` must contain the client ID, and with several audiences `azp` must be present and equal the client ID. `exp` and `iat` are required. `exp`, `iat` and `nbf` are checked with a leeway (`WithClockSkew`, 60 s by default). The nonce is compared in constant time. |
+| § 3.1.3.7 ID token validation | yes | JWS only, with exactly one signature. Allowed algorithms are RS, PS and ES at 256, 384 and 512, EdDSA, and ML-DSA (RFC 9964), intersected with `id_token_signing_alg_values_supported`. `none` and HS* are never accepted. An RSA key under 2048 bits is never used. The key comes from the JWKS by `kid` and `alg`, refetched at most every 5 minutes for an unknown `kid`. The issuer must match exactly. `aud` must contain the client ID, and with several audiences `azp` must be present and equal the client ID. `exp` and `iat` are required. `exp`, `iat` and `nbf` are checked with a leeway (`WithClockSkew`, 60 s by default). The nonce is compared in constant time. |
 | § 3.1.2.1 `max_age`, § 3.1.3.7 `auth_time` | yes | `max_age` is sent through `WithAuthParam` (a whole number of seconds up to 4294967295, else `NewClient` fails with `ErrInvalidConfig`). A login that sent it, browser or device, fails with `ErrInvalidIDToken` when the ID token has no `auth_time`, or when `auth_time` is older than `max_age` plus the clock skew (`WithClockSkew`) or more than the skew in the future. A login that returns no ID token fails the same way when the granted scope includes `openid`, and is accepted otherwise. Neither check runs when ID token validation is off. |
 | § 3.1.3.7 `at_hash`, `c_hash`, `acr` | no | Not checked. |
 | § 12.2 Refresh response ID token | yes | Validated, and must name the same `iss` and `sub` as the original. The provider is expected to keep the original `auth_time`; the client does not apply `max_age` to a refresh or compare its `auth_time`. |
@@ -141,7 +141,7 @@ advertises `dpop_signing_alg_values_supported`).
 | --- | --- | --- |
 | § 4 Proof | yes | `typ: dpop+jwt` and the public `jwk`. Claims are `jti` (random), `htm`, `htu` (no query or fragment), `iat`, `nonce` when known, and `ath` on resource requests. A new proof is made for every request and every retry. |
 | § 5 Token request | yes | At the token endpoint for every grant. The response's `token_type` is checked: with `WithDPoP` a Bearer token fails the login (`ErrDPoPNotBound`), and with `WithDPoPAuto` it is accepted with a log warning. A Bearer token on refresh only warns, so the rotated refresh token is not lost. |
-| § 5.8, § 5.9 Algorithms | yes | Picked from what the server advertises, in this order: ES384, ES512, ES256, EdDSA, PS256, RS256, then ML-DSA-44, ML-DSA-65 and ML-DSA-87 (Go 1.27 or later). P-384 and P-521 come first because NIST deprecates curves under 384 bits, P-256 and Ed25519 included, ahead of the larger ones ([transition timelines](https://csrc.nist.gov/projects/crypto-transitions/timelines), which supersede the dates in IR 8547). ES256 is used when none are listed. A stored key keeps its algorithm until the next login. |
+| § 5.8, § 5.9 Algorithms | yes | Picked from what the server advertises, in this order: ES384, ES512, ES256, EdDSA, PS256, RS256, then ML-DSA-44, ML-DSA-65 and ML-DSA-87. P-384 and P-521 come first because NIST deprecates curves under 384 bits, P-256 and Ed25519 included, ahead of the larger ones ([transition timelines](https://csrc.nist.gov/projects/crypto-transitions/timelines), which supersede the dates in IR 8547). ES256 is used when none are listed. A stored key keeps its algorithm until the next login. |
 | § 7 Resource access | yes | `Client.Transport` sends `Authorization: DPoP <token>` with a proof. |
 | § 8, § 9 Nonces | yes | Cached per origin from every response, errors included. One retry on `use_dpop_nonce`, at the token endpoint (400) and at resource servers (401 `WWW-Authenticate: DPoP`). |
 | § 10 Authorization code binding | yes | `dpop_jkt` at `/authorize` (or in the PAR body) and at `/device_authorization`. |
@@ -176,13 +176,12 @@ sequenceDiagram
 ## RFC 9964: ML-DSA for JOSE
 
 ML-DSA (FIPS 204) is the post-quantum signature algorithm. The library takes
-it from the Go standard library, which has it from Go 1.27 on. A program built
-with an older Go behaves as if ML-DSA did not exist.
+it from the Go standard library (`crypto/mldsa`).
 
 | Use | Status | Notes |
 | --- | --- | --- |
-| ID tokens | yes | ML-DSA-44, ML-DSA-65 and ML-DSA-87, verified with an `AKP` key from the JWKS whose `alg` equals the token's. Built with an older Go, such a token is refused with `ErrInvalidIDToken`, and `AKP` keys in a JWKS are skipped, so tokens signed with other algorithms still validate. |
-| DPoP proofs | yes | Only when the server advertises no other algorithm the library supports. The public key and the signature travel in one header: about 6 KB with ML-DSA-44, 8 KB with ML-DSA-65 and 11 KB with ML-DSA-87, where common proxies refuse a header over 8 KB. Every token and resource request carries one, so behind such a proxy the login or the API call fails, with `WithDPoPAuto` too: it does not fall back to Bearer tokens. Raise the proxy's limit or leave DPoP off. A stored ML-DSA key read by a program built with an older Go means a new login (`ErrLoginRequired`). |
+| ID tokens | yes | ML-DSA-44, ML-DSA-65 and ML-DSA-87, verified with an `AKP` key from the JWKS whose `alg` equals the token's. An `AKP` key the library cannot use is skipped, and does not affect tokens signed with other keys. |
+| DPoP proofs | yes | Only when the server advertises no other algorithm the library supports. The public key and the signature travel in one header: about 6 KB with ML-DSA-44, 8 KB with ML-DSA-65 and 11 KB with ML-DSA-87, where common proxies refuse a header over 8 KB. Every token and resource request carries one, so behind such a proxy the login or the API call fails, with `WithDPoPAuto` too: it does not fall back to Bearer tokens. Raise the proxy's limit or leave DPoP off. |
 | Client assertions | yes | `WithPrivateKeyJWT` takes a `crypto/mldsa` private key and signs with the algorithm of its parameter set. |
 
 ## RFC 9126: Pushed authorization requests
@@ -199,7 +198,7 @@ with an older Go behaves as if ML-DSA did not exist.
 | --- | --- | --- |
 | § 2.2 Client assertion | yes | `WithPrivateKeyJWT(signer, kid)` for private_key_jwt. `WithAuthMethod(ClientAuthSecretJWT)` for client_secret_jwt (HMAC with the secret). |
 | § 3 Claims | yes | `iss` = `sub` = client ID, a unique `jti`, `iat`, and `exp` two minutes later. The `aud` is the issuer by default, following RFC 7523bis and RFC 9700, or the token endpoint with `WithAssertionAudience(AssertionAudienceTokenEndpoint)`. The Okta, Entra ID and Google presets choose the token endpoint. |
-| Algorithms | yes | Chosen from the key type (ES256, ES384 or ES512, EdDSA, RS256 or PS256, or ML-DSA with Go 1.27 or later) and checked against `token_endpoint_auth_signing_alg_values_supported`. RSA keys under 2048 bits are refused. A new assertion is made for every attempt. |
+| Algorithms | yes | Chosen from the key type (ES256, ES384 or ES512, EdDSA, RS256 or PS256, or ML-DSA) and checked against `token_endpoint_auth_signing_alg_values_supported`. RSA keys under 2048 bits are refused. A new assertion is made for every attempt. |
 | § 2.1 JWT bearer grant | no | |
 
 ## RFC 8707: Resource indicators

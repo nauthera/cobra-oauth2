@@ -219,9 +219,6 @@ func TestIDTokenValidationOptions(t *testing.T) {
 
 func TestLoginWithMLDSAIDToken(t *testing.T) {
 	t.Parallel()
-	if len(mldsakey.Algorithms()) == 0 {
-		t.Skip("ML-DSA needs Go 1.27 or later")
-	}
 	e := plainEnv(t, func(c *oauthtest.Config) { c.SigningAlg = "ML-DSA-65" },
 		auth.WithScopes("openid"), auth.WithFlow(auth.FlowDevice))
 	if tok := mustLogin(t, e.client); tok.IDToken == "" {
@@ -231,11 +228,7 @@ func TestLoginWithMLDSAIDToken(t *testing.T) {
 
 func TestDPoPWithMLDSA(t *testing.T) {
 	t.Parallel()
-	algs := mldsakey.Algorithms()
-	if len(algs) == 0 {
-		t.Skip("ML-DSA needs Go 1.27 or later")
-	}
-	for _, alg := range algs {
+	for _, alg := range mldsakey.Algorithms() {
 		t.Run(string(alg), func(t *testing.T) {
 			t.Parallel()
 			e := plainEnv(t, func(c *oauthtest.Config) {
@@ -268,9 +261,6 @@ func TestDPoPWithMLDSA(t *testing.T) {
 
 func TestPrivateKeyJWTWithMLDSA(t *testing.T) {
 	t.Parallel()
-	if len(mldsakey.Algorithms()) == 0 {
-		t.Skip("ML-DSA needs Go 1.27 or later")
-	}
 	key, err := mldsakey.Generate(jose.MLDSA65)
 	if err != nil {
 		t.Fatal(err)

@@ -106,7 +106,7 @@ flow and client credentials need no redirect.
 go get github.com/nauthera/cobra-oauth2
 ```
 
-The module needs Go 1.26 or later.
+The module needs Go 1.27 or later.
 
 ## Quickstart
 
@@ -467,7 +467,7 @@ browser flow, and cobra's `cmd.SetOut`/`cmd.SetErr` to capture command output.
 | RFC 9207 Authorization server issuer identification | Supported |
 | OpenID Connect Core 1.0 ID token validation | Supported |
 | RFC 9449 DPoP | Supported (opt-in) |
-| RFC 9964 ML-DSA (post-quantum signatures) | Supported with Go 1.27 or later |
+| RFC 9964 ML-DSA (post-quantum signatures) | Supported |
 | RFC 9126 Pushed authorization requests | Supported |
 | RFC 7523 JWT client authentication | Supported |
 | RFC 8707 Resource indicators | Supported |

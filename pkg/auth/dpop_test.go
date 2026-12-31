@@ -424,11 +424,6 @@ func TestDPoPKeys(t *testing.T) {
 
 func TestChooseDPoPAlg(t *testing.T) {
 	t.Parallel()
-	// What a server advertising only ML-DSA gets depends on the build.
-	var pq44, pq65 jose.SignatureAlgorithm
-	if len(mldsakey.Algorithms()) > 0 {
-		pq44, pq65 = jose.MLDSA44, jose.MLDSA65
-	}
 	for _, tc := range []struct {
 		name       string
 		advertised []string
@@ -441,8 +436,8 @@ func TestChooseDPoPAlg(t *testing.T) {
 		{"ES256 over RSA", []string{"RS256", "PS256", "ES256"}, jose.ES256},
 		{"PS256 over RS256", []string{"RS256", "PS256"}, jose.PS256},
 		{"ML-DSA after the smaller algorithms", []string{"ML-DSA-44", "ML-DSA-65", "RS256"}, jose.RS256},
-		{"ML-DSA alone, smallest first", []string{"ML-DSA-87", "ML-DSA-65", "ML-DSA-44"}, pq44},
-		{"ML-DSA-65 alone", []string{"ML-DSA-65"}, pq65},
+		{"ML-DSA alone, smallest first", []string{"ML-DSA-87", "ML-DSA-65", "ML-DSA-44"}, jose.MLDSA44},
+		{"ML-DSA-65 alone", []string{"ML-DSA-65"}, jose.MLDSA65},
 		{"MAC only", []string{"HS256"}, ""},
 		{"unknown only", []string{"XX999"}, ""},
 	} {

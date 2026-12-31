@@ -255,9 +255,6 @@ func TestVerifyIDTokenRSAKeySize(t *testing.T) {
 func TestVerifyIDTokenMLDSA(t *testing.T) {
 	t.Parallel()
 	algs := mldsakey.Algorithms()
-	if len(algs) == 0 {
-		t.Skip("ML-DSA needs Go 1.27 or later")
-	}
 	for i, alg := range algs {
 		t.Run(string(alg), func(t *testing.T) {
 			t.Parallel()
@@ -310,30 +307,7 @@ func TestVerifyIDTokenMLDSA(t *testing.T) {
 	}
 }
 
-// A build without ML-DSA refuses such a token by its algorithm, before it
-// looks for a key.
-func TestVerifyIDTokenWithoutMLDSASupport(t *testing.T) {
-	t.Parallel()
-	if len(mldsakey.Algorithms()) > 0 {
-		t.Skip("this build supports ML-DSA")
-	}
-	enc := base64.RawURLEncoding.EncodeToString
-	raw := enc([]byte(`{"alg":"ML-DSA-65","kid":"pq"}`)) + "." + enc([]byte(`{"sub":"u"}`)) + "." + enc([]byte("signature"))
-	for _, advertised := range [][]string{{"ML-DSA-65"}, {"ML-DSA-65", "ES256"}} {
-		as := newFakeAS(t)
-		as.setMetadata("id_token_signing_alg_values_supported", advertised)
-		env := newTestEnv(t, as)
-		_, err := env.client.VerifyIDToken(t.Context(), raw, "")
-		if !errors.Is(err, ErrInvalidIDToken) || !strings.Contains(err.Error(), "ML-DSA-65") {
-			t.Errorf("advertised %v: err = %v, want ErrInvalidIDToken naming ML-DSA-65", advertised, err)
-		}
-		if n := len(as.requestsTo("/jwks")); n != 0 {
-			t.Errorf("advertised %v: %d JWKS requests, want none", advertised, n)
-		}
-	}
-}
-
-// RFC 7517 § 5: an AKP key the build cannot use does not spoil the set.
+// RFC 7517 § 5: an AKP key the library cannot use does not spoil the set.
 func TestVerifyIDTokenIgnoresUnusableAKPKeys(t *testing.T) {
 	t.Parallel()
 	as := newFakeAS(t)
